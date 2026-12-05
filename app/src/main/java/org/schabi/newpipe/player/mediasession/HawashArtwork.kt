@@ -19,22 +19,24 @@ import org.schabi.newpipe.R
 
 /**
  * Hawash Car: setzt das Vorschaubild für die Medienkarte (Android Auto, Benachrichtigung)
- * neu zusammen – quadratisch zugeschnitten, max. 512 px, mit dem Hawash-Logo rund oben rechts.
+ * neu zusammen – quadratisch zugeschnitten, 1024 px, mit dem Hawash-Logo rund oben rechts
+ * (6 % Abstand rechts, 16 % Abstand oben – frei vom Drei-Punkte-Menü von Android Auto).
  *
  * Die Bitmaps werden im Hintergrund erzeugt und im Speicher zwischengespeichert. Solange ein
  * Bild noch nicht fertig ist, liefert [get] `null` und ruft später [onReady] im Haupt-Thread auf.
  */
 object HawashArtwork {
     private const val TAG = "HawashArtwork"
-    private const val MAX_SIZE = 512
+    private const val SIZE = 1024
     private const val BADGE_FRACTION = 0.26f
-    private const val MARGIN_FRACTION = 0.05f
+    private const val MARGIN_RIGHT_FRACTION = 0.06f
+    private const val MARGIN_TOP_FRACTION = 0.16f
     private const val FALLBACK_COLOR = 0xFF14306E.toInt()
     private const val FALLBACK_KEY = -1
 
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private val cache = LruCache<Int, Bitmap>(6)
+    private val cache = LruCache<Int, Bitmap>(4)
     private val pending = HashSet<Int>()
 
     @Volatile
@@ -86,7 +88,7 @@ object HawashArtwork {
         if (thumbnail != null && !thumbnail.isRecycled && thumbnail.width > 0 && thumbnail.height > 0) {
             // quadratisch aus der Mitte zuschneiden
             val side = minOf(thumbnail.width, thumbnail.height)
-            size = minOf(side, MAX_SIZE)
+            size = SIZE
             out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val src = Rect(
                 (thumbnail.width - side) / 2,
@@ -99,7 +101,7 @@ object HawashArtwork {
                 Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
             )
         } else {
-            size = MAX_SIZE
+            size = SIZE
             out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             Canvas(out).drawColor(FALLBACK_COLOR)
         }
@@ -116,9 +118,23 @@ object HawashArtwork {
         }
 
         val d = size * BADGE_FRACTION
-        val m = size * MARGIN_FRACTION
-        drawRoundBadge(canvas, logo, RectF(size - m - d, m, size - m, m + d), size)
+        val right = size * MARGIN_RIGHT_FRACTION
+        val top = size * MARGIN_TOP_FRACTION
+        drawRoundBadge(canvas, logo, RectF(size - right - d, top, size - right, top + d), size)
         return out
+    }
+
+    /**
+     * Verkleinert in Halbierungsschritten (jeweils mit Filter), damit beim starken Verkleinern
+     * von 1024 px auf ~266 px keine Treppen entstehen und die Schrift scharf bleibt.
+     */
+    private fun scaleSmooth(src: Bitmap, target: Int): Bitmap {
+        if (target <= 0 || src.width <= target) return src
+        var bmp = src
+        while (bmp.width / 2 >= target) {
+            bmp = Bitmap.createScaledBitmap(bmp, bmp.width / 2, bmp.height / 2, true)
+        }
+        return Bitmap.createScaledBitmap(bmp, target, target, true)
     }
 
     private fun drawRoundBadge(canvas: Canvas, logo: Bitmap, dst: RectF, size: Int) {
@@ -134,7 +150,13 @@ object HawashArtwork {
         canvas.save()
         val clip = Path().apply { addOval(dst, Path.Direction.CW) }
         canvas.clipPath(clip)
-        canvas.drawBitmap(logo, null, dst, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        // gefiltert und geglättet skalieren, damit die Schrift "HAWASH" scharf bleibt
+        val paint = Paint().apply {
+            isFilterBitmap = true
+            isAntiAlias = true
+            isDither = true
+        }
+        canvas.drawBitmap(scaleSmooth(logo, dst.width().toInt()), null, dst, paint)
         canvas.restore()
     }
 }
