@@ -40,8 +40,9 @@ configure<ApplicationExtension> {
     namespace = NEWPIPE_APPLICATION_ID_OLD
 
     defaultConfig {
-        applicationId = NEWPIPE_APPLICATION_ID_OLD
-        resValue("string", "app_name", "NewPipe")
+        // Hawash Car: eigenes Paket, damit es neben dem originalen NewPipe installierbar ist
+        applicationId = "de.hawash.car"
+        resValue("string", "app_name", "Hawash Car")
         minSdk {
             version = release(NEWPIPE_VERSION_SDK_MIN)
         }
@@ -72,6 +73,15 @@ configure<ApplicationExtension> {
         }
 
         release {
+            // Hawash Car: Signierung über GitHub-Secrets (siehe .github/workflows/build.yml)
+            System.getenv("HAWASH_KEYSTORE")?.let { ks ->
+                signingConfig = signingConfigs.create("hawash") {
+                    storeFile = file(ks)
+                    storePassword = System.getenv("HAWASH_STORE_PASSWORD")
+                    keyAlias = System.getenv("HAWASH_KEY_ALIAS")
+                    keyPassword = System.getenv("HAWASH_KEY_PASSWORD")
+                }
+            }
             System.getProperty("packageSuffix")?.let { suffix ->
                 applicationIdSuffix = suffix
                 resValue("string", "app_name", "NewPipe $suffix")
