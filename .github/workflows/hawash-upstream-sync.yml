@@ -1,0 +1,84 @@
+name: upstream-sync
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"   # montags 04:17 Uhr (Winterzeit)
+  workflow_dispatch:
+
+concurrency:
+  group: hawash-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: hawash
+          fetch-depth: 0
+          # Zum Zurückschreiben geänderter Workflow-Dateien braucht GitHub ein Token mit
+          # "workflows"-Recht. Ohne SYNC_TOKEN wird trotzdem gebaut und veröffentlicht.
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+      - name: Neuen NewPipe-Release suchen
+        id: check
+        run: |
+          git fetch --tags --force https://github.com/TeamNewPipe/NewPipe.git 'refs/tags/v*:refs/tags/v*'
+          CURRENT=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD)
+          LATEST=$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+          echo "Aktuell: $CURRENT · Neuester NewPipe-Release: $LATEST" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$CURRENT" = "$LATEST" ]; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Branch hawash auf den neuen Tag rebasen
+        id: rebase
+        if: steps.check.outputs.new == 'true'
+        run: |
+          git config user.name "Hawash Car Bot"
+          git config user.email "hawash-car-bot@users.noreply.github.com"
+          if ! git rebase --onto "${{ steps.check.outputs.latest }}" "${{ steps.check.outputs.current }}" 2> rebase.log; then
+            git diff --name-only --diff-filter=U > conflicts.txt || true
+            git rebase --abort || true
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+      # Veröffentlicht wird nur, wenn der Build gelingt (sonst bricht der Schritt vorher ab)
+      - name: Bauen und veröffentlichen
+        id: build
+        if: steps.check.outputs.new == 'true'
+        uses: ./.github/actions/hawash-build
+        with:
+          keystore: ${{ secrets.HAWASH_KEYSTORE_B64 }}
+          store-password: ${{ secrets.HAWASH_STORE_PASSWORD }}
+          key-alias: ${{ secrets.HAWASH_KEY_ALIAS }}
+          key-password: ${{ secrets.HAWASH_KEY_PASSWORD }}
+          token: ${{ github.token }}
+
+      - name: Rebasten Branch speichern
+        if: steps.check.outputs.new == 'true'
+        run: git push --force-with-lease origin HEAD:hawash || echo "::warning::Branch konnte nicht hochgeladen werden (SYNC_TOKEN mit workflows-Recht fehlt). Das Release wurde trotzdem erstellt."
+
+      - name: Bei Fehler ein Issue anlegen
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Das automatische Update von Hawash Car auf NewPipe **${{ steps.check.outputs.latest }}** ist fehlgeschlagen. Es wurde **nichts** veröffentlicht."
+            echo
+            if [ "${{ steps.rebase.outputs.failed }}" = "true" ]; then
+              echo "**Ursache:** Konflikt beim Rebase. Betroffene Dateien:"
+              echo '```'; cat conflicts.txt 2>/dev/null; tail -n 30 rebase.log 2>/dev/null; echo '```'
+            else
+              echo "**Ursache:** Der Build ist fehlgeschlagen. Details im Lauf: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            fi
+          } > body.md
+          gh issue create -R "$GITHUB_REPOSITORY" --title "Hawash Car: Update auf ${{ steps.check.outputs.latest }} fehlgeschlagen" --body-file body.md

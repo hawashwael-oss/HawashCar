@@ -1,0 +1,32 @@
+name: build
+
+on:
+  push:
+    branches: [hawash]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+concurrency:
+  group: hawash-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Upstream-Tags holen
+        run: git fetch --tags --force https://github.com/TeamNewPipe/NewPipe.git 'refs/tags/v*:refs/tags/v*' || true
+      - uses: ./.github/actions/hawash-build
+        with:
+          keystore: ${{ secrets.HAWASH_KEYSTORE_B64 }}
+          store-password: ${{ secrets.HAWASH_STORE_PASSWORD }}
+          key-alias: ${{ secrets.HAWASH_KEY_ALIAS }}
+          key-password: ${{ secrets.HAWASH_KEY_PASSWORD }}
+          token: ${{ github.token }}

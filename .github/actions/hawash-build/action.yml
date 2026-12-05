@@ -1,0 +1,88 @@
+name: "Hawash Car bauen und veröffentlichen"
+description: "Baut die signierte Release-APK, veröffentlicht sie als GitHub Release und räumt Altes auf"
+inputs:
+  keystore: { required: true, description: "Keystore (base64)" }
+  store-password: { required: true, description: "Keystore-Passwort" }
+  key-alias: { required: true, description: "Schlüssel-Alias" }
+  key-password: { required: true, description: "Schlüssel-Passwort" }
+  token: { required: true, description: "GitHub-Token" }
+  publish: { required: false, default: "true", description: "Release veröffentlichen" }
+outputs:
+  tag: { description: "Release-Tag", value: "${{ steps.ver.outputs.tag }}" }
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: "21"
+        cache: gradle
+
+    - name: Version bestimmen
+      id: ver
+      shell: bash
+      run: |
+        BASE=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD)
+        N=$(git rev-list --count "$BASE"..HEAD)
+        NAME=$(sed -n 's/.*NEWPIPE_VERSION_NAME = "\(.*\)".*/\1/p' buildSrc/src/main/kotlin/ProjectConfig.kt)
+        CODE=$(sed -n 's/.*NEWPIPE_VERSION_CODE = \([0-9]*\).*/\1/p' buildSrc/src/main/kotlin/ProjectConfig.kt)
+        echo "name=$NAME" >> "$GITHUB_OUTPUT"
+        echo "h=h$N" >> "$GITHUB_OUTPUT"
+        echo "code=$((CODE * 1000 + N))" >> "$GITHUB_OUTPUT"
+        echo "tag=hawash-$NAME-h$N" >> "$GITHUB_OUTPUT"
+        echo "Basis $BASE · Hawash Car $NAME-h$N" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Keystore bereitstellen
+      shell: bash
+      env:
+        KS: ${{ inputs.keystore }}
+      run: echo "$KS" | base64 -d > "$RUNNER_TEMP/hawashcar.jks"
+
+    - name: Signierte Release-APK bauen
+      shell: bash
+      env:
+        HAWASH_KEYSTORE: ${{ runner.temp }}/hawashcar.jks
+        HAWASH_STORE_PASSWORD: ${{ inputs.store-password }}
+        HAWASH_KEY_ALIAS: ${{ inputs.key-alias }}
+        HAWASH_KEY_PASSWORD: ${{ inputs.key-password }}
+      run: |
+        ./gradlew assembleRelease --stacktrace -DskipFormatKtlint \
+          -DversionCodeOverride=${{ steps.ver.outputs.code }} \
+          -DversionNameSuffix=-${{ steps.ver.outputs.h }}
+        rm -f "$RUNNER_TEMP/hawashcar.jks"
+        APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+        test -n "$APK"
+        mv "$APK" "$RUNNER_TEMP/HawashCar-${{ steps.ver.outputs.name }}-${{ steps.ver.outputs.h }}.apk"
+
+    - name: Als GitHub Release veröffentlichen
+      if: inputs.publish == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        TAG="${{ steps.ver.outputs.tag }}"
+        gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+        gh release create "$TAG" "$RUNNER_TEMP"/HawashCar-*.apk -R "$GITHUB_REPOSITORY" \
+          --target "$(git rev-parse HEAD)" --latest \
+          --title "Hawash Car ${{ steps.ver.outputs.name }}-${{ steps.ver.outputs.h }}" \
+          --notes "Hawash Car auf Basis von NewPipe ${{ steps.ver.outputs.name }}. Signiert mit dem Hawash-Car-Schlüssel – lässt sich über die vorige Version installieren."
+
+    - name: Aufräumen (ältere Releases, Artefakte, alte Läufe)
+      if: inputs.publish == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        KEEP="${{ steps.ver.outputs.tag }}"
+        gh release list -R "$GITHUB_REPOSITORY" --limit 100 --json tagName -q '.[].tagName' | while read t; do
+          if [ "$t" != "$KEEP" ]; then gh release delete "$t" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true; fi
+        done
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts" --paginate -q '.artifacts[].id' | while read id; do
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" || true
+        done
+        gh run list -R "$GITHUB_REPOSITORY" --limit 200 --json databaseId,status -q '.[] | select(.status=="completed") | .databaseId' | tail -n +4 | while read id; do
+          gh run delete -R "$GITHUB_REPOSITORY" "$id" || true
+        done
+        gh cache list -R "$GITHUB_REPOSITORY" --sort created_at --order desc --json id -q '.[1:][].id' | while read id; do
+          gh cache delete -R "$GITHUB_REPOSITORY" "$id" || true
+        done
