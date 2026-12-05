@@ -168,12 +168,20 @@ public class MediaSessionPlayerUi extends PlayerUi
         // set album art, unless the user asked not to, or there is no thumbnail available
         final boolean showThumbnail = player.getPrefs().getBoolean(
                 context.getString(R.string.show_thumbnail_key), true);
-        Optional.ofNullable(player.getThumbnail())
-                .filter(bitmap -> showThumbnail)
-                .ifPresent(bitmap -> {
-                    builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bitmap);
-                    builder.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, bitmap);
-                });
+        // Hawash Car: Vorschaubild mit Hawash-Logo oben rechts (im Hintergrund erzeugt)
+        if (showThumbnail) {
+            final Bitmap original = player.getThumbnail();
+            Bitmap art = HawashArtwork.get(context, original,
+                    () -> sessionConnector.invalidateMediaSessionMetadata());
+            if (art == null) {
+                art = original; // bis das Bild fertig ist, das Original zeigen
+            }
+            if (art != null) {
+                builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, art);
+                builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, art);
+                builder.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, art);
+            }
+        }
 
         return builder.build();
     }
