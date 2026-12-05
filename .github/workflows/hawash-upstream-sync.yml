@@ -58,8 +58,8 @@ jobs:
         with:
           keystore: ${{ secrets.HAWASH_KEYSTORE_B64 }}
           store-password: ${{ secrets.HAWASH_STORE_PASSWORD }}
-          key-alias: ${{ secrets.HAWASH_KEY_ALIAS }}
-          key-password: ${{ secrets.HAWASH_KEY_PASSWORD }}
+          key-alias: hawashcar
+          key-password: ${{ secrets.HAWASH_STORE_PASSWORD }}
           token: ${{ github.token }}
 
       - name: Rebasten Branch speichern

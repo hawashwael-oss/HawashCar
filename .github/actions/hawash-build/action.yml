@@ -36,7 +36,9 @@ runs:
       shell: bash
       env:
         KS: ${{ inputs.keystore }}
-      run: echo "$KS" | base64 -d > "$RUNNER_TEMP/hawashcar.jks"
+      run: |
+        if [ -z "$KS" ]; then echo "::error::Secret HAWASH_KEYSTORE_B64 fehlt"; exit 1; fi
+        echo "$KS" | tr -d ' \n\r' | base64 -d > "$RUNNER_TEMP/hawashcar.jks"
 
     - name: Signierte Release-APK bauen
       shell: bash
