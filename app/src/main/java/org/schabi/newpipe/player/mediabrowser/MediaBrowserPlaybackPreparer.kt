@@ -62,7 +62,10 @@ class MediaBrowserPlaybackPreparer(
 
     //region Overrides
     override fun getSupportedPrepareActions(): Long {
-        return PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID
+        // Hawash Car: zusätzlich Sprachsuche ("Spiel <Begriff> auf Hawash Car")
+        return PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID or
+            PlaybackStateCompat.ACTION_PREPARE_FROM_SEARCH or
+            PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH
     }
 
     override fun onPrepare(playWhenReady: Boolean) {
@@ -91,7 +94,31 @@ class MediaBrowserPlaybackPreparer(
     }
 
     override fun onPrepareFromSearch(query: String, playWhenReady: Boolean, extras: Bundle?) {
-        onUnsupportedError()
+        if (MainActivity.DEBUG) {
+            Log.d(TAG, "onPrepareFromSearch($query, $playWhenReady, $extras)")
+        }
+
+        disposable?.dispose()
+        disposable = HawashVoiceSearch.buildQueue(context, query)
+            .subscribeOn(Schedulers.io())
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribe(
+                { playQueue ->
+                    clearMediaSessionError.run()
+                    NavigationHelper.playOnBackgroundPlayer(context, playQueue, playWhenReady)
+                },
+                { throwable ->
+                    Log.e(TAG, "Sprachsuche fehlgeschlagen für [$query]", throwable)
+                    if (throwable is HawashVoiceSearch.NoResultsException) {
+                        setMediaSessionError.accept(
+                            context.getString(R.string.hawash_voice_no_results, query),
+                            PlaybackStateCompat.ERROR_CODE_UNKNOWN_ERROR
+                        )
+                    } else {
+                        onPrepareError(throwable)
+                    }
+                }
+            )
     }
 
     override fun onPrepareFromUri(uri: Uri, playWhenReady: Boolean, extras: Bundle?) {

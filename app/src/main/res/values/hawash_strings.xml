@@ -3,4 +3,6 @@
     <!-- Hawash Car: zusätzliche Einträge im Android-Auto-Menü -->
     <string name="hawash_aa_feed" translatable="false">Abos</string>
     <string name="hawash_aa_trends" translatable="false">Trends</string>
+    <string name="hawash_voice_no_results" translatable="false">Keine Treffer für „%1$s“</string>
+    <string name="hawash_voice_error" translatable="false">Hawash Car: Suche fehlgeschlagen – bitte Internetverbindung prüfen</string>
 </resources>
