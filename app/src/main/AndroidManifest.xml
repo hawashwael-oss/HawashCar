@@ -82,6 +82,20 @@
             </intent-filter>
         </service>
 
+        <!-- Hawash Car: Sprachsteuerung "Spiel <Begriff> auf Hawash Car" (Assistant/Gemini) -->
+        <activity
+            android:name=".player.mediabrowser.HawashVoiceActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".player.PlayQueueActivity"
             android:exported="false"
