@@ -21,11 +21,14 @@ import java.util.function.Consumer
 import org.schabi.newpipe.MainActivity.DEBUG
 import org.schabi.newpipe.NewPipeDatabase
 import org.schabi.newpipe.R
+import org.schabi.newpipe.database.feed.model.FeedGroupEntity
 import org.schabi.newpipe.database.history.model.StreamHistoryEntry
 import org.schabi.newpipe.database.playlist.PlaylistLocalItem
 import org.schabi.newpipe.database.playlist.PlaylistStreamEntry
 import org.schabi.newpipe.database.playlist.model.PlaylistRemoteEntity
 import org.schabi.newpipe.extractor.InfoItem
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.InfoItem.InfoType
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
@@ -36,6 +39,7 @@ import org.schabi.newpipe.local.bookmark.MergedPlaylistManager
 import org.schabi.newpipe.local.playlist.LocalPlaylistManager
 import org.schabi.newpipe.local.playlist.RemotePlaylistManager
 import org.schabi.newpipe.util.ExtractorHelper
+import org.schabi.newpipe.util.KioskTranslator
 import org.schabi.newpipe.util.ServiceHelper
 import org.schabi.newpipe.util.image.ImageStrategy
 
@@ -125,6 +129,17 @@ class MediaBrowserImpl(
             if (path.isEmpty()) {
                 return Single.just(
                     listOf(
+                        // Hawash Car: Abo-Feed und Trends
+                        createRootMediaItem(
+                            ID_FEED,
+                            context.resources.getString(R.string.hawash_aa_feed),
+                            R.drawable.ic_hawash_aa_feed
+                        ),
+                        createRootMediaItem(
+                            ID_KIOSKS,
+                            context.resources.getString(R.string.hawash_aa_trends),
+                            R.drawable.ic_hawash_aa_trends
+                        ),
                         createRootMediaItem(
                             ID_BOOKMARKS,
                             context.resources.getString(R.string.tab_bookmarks_short),
@@ -158,6 +173,18 @@ class MediaBrowserImpl(
                 }
 
                 ID_HISTORY -> return populateHistory()
+
+                ID_FEED -> return populateFeed()
+
+                ID_KIOSKS -> {
+                    if (path.isEmpty()) {
+                        return populateKioskList()
+                    }
+                    if (path.size == 2) {
+                        return populateKiosk(path[0].toInt(), path[1])
+                    }
+                    throw parseError(parentId)
+                }
 
                 else -> throw parseError(parentId)
             }
@@ -340,6 +367,73 @@ class MediaBrowserImpl(
         )
     }
 
+    //region Hawash Car: Abos und Trends
+    private fun populateFeed(): Single<List<MediaBrowserCompat.MediaItem>> {
+        return database.feedDAO()
+            .getStreams(FeedGroupEntity.GROUP_ALL_ID, true, true, null)
+            .defaultIfEmpty(emptyList())
+            .map { streams ->
+                streams
+                    .map { it.stream }
+                    .sortedWith(
+                        compareByDescending<org.schabi.newpipe.database.stream.model.StreamEntity> {
+                            it.uploadDate
+                        }
+                    )
+                    .take(FEED_LIMIT)
+                    .mapNotNull { createInfoItemMediaItem(it.toStreamInfoItem()) }
+            }
+            .subscribeOn(Schedulers.io())
+            // kein Absturz und keine Fehlermeldung im Auto: im Zweifel leere Liste
+            .onErrorReturn { e ->
+                Log.e(TAG, "Feed konnte nicht geladen werden: $e")
+                emptyList()
+            }
+    }
+
+    private fun populateKioskList(): Single<List<MediaBrowserCompat.MediaItem>> {
+        return Single.fromCallable {
+            val service = ServiceList.YouTube
+            service.kioskList.availableKiosks.map { kioskId ->
+                val builder = MediaDescriptionCompat.Builder()
+                    .setMediaId(
+                        buildMediaId()
+                            .appendPath(ID_KIOSKS)
+                            .appendPath(service.serviceId.toString())
+                            .appendPath(kioskId)
+                            .build().toString()
+                    )
+                    .setTitle(KioskTranslator.getTranslatedKioskName(kioskId, context))
+                MediaBrowserCompat.MediaItem(
+                    builder.build(),
+                    MediaBrowserCompat.MediaItem.FLAG_BROWSABLE
+                )
+            }
+        }
+            .subscribeOn(Schedulers.io())
+            .onErrorReturn { e ->
+                Log.e(TAG, "Trends konnten nicht geladen werden: $e")
+                emptyList()
+            }
+    }
+
+    private fun populateKiosk(serviceId: Int, kioskId: String): Single<List<MediaBrowserCompat.MediaItem>> {
+        return Single.fromCallable {
+            NewPipe.getService(serviceId).kioskList
+                .getListLinkHandlerFactoryByType(kioskId)
+                .fromId(kioskId).url
+        }
+            .flatMap { url -> ExtractorHelper.getKioskInfo(serviceId, url, false) }
+            // Fehler zu einzelnen Einträgen ignorieren – im Auto lassen sie sich nicht anzeigen
+            .map { info -> info.relatedItems.mapNotNull(this::createInfoItemMediaItem) }
+            .subscribeOn(Schedulers.io())
+            .onErrorReturn { e ->
+                Log.e(TAG, "Kiosk $kioskId konnte nicht geladen werden: $e")
+                emptyList()
+            }
+    }
+    //endregion
+
     private fun getMergedPlaylists(): Flowable<MutableList<PlaylistLocalItem>> {
         return MergedPlaylistManager.getMergedOrderedPlaylists(
             LocalPlaylistManager(database),
@@ -411,6 +505,7 @@ class MediaBrowserImpl(
 
     companion object {
         private val TAG: String = MediaBrowserImpl::class.java.getSimpleName()
+        private const val FEED_LIMIT = 50
 
         fun imageUriOrNullIfDisabled(url: String?): Uri? {
             return if (ImageStrategy.shouldLoadImages()) {

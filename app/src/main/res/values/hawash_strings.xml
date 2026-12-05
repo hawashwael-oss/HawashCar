@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Hawash Car: zusätzliche Einträge im Android-Auto-Menü -->
+    <string name="hawash_aa_feed" translatable="false">Abos</string>
+    <string name="hawash_aa_trends" translatable="false">Trends</string>
+</resources>
