@@ -17,4 +17,33 @@
     <string name="hawash_data_saver_key" translatable="false">hawash_car_data_saver</string>
     <string name="hawash_data_saver_title" translatable="false">Datensparmodus im Auto</string>
     <string name="hawash_data_saver_summary" translatable="false">Bei mobilen Daten nur Audio in niedrigerer Qualität (bis ca. 128 kbit/s) laden, im WLAN normale Qualität</string>
+    <string name="hawash_aa_chapters" translatable="false">Kapitel</string>
+    <string name="hawash_chapter_next" translatable="false">Nächstes Kapitel</string>
+    <string name="hawash_chapter_prev" translatable="false">Vorheriges Kapitel</string>
+    <string name="hawash_settings_title" translatable="false">Hawash Car</string>
+    <string name="hawash_feed_auto_key" translatable="false">hawash_car_feed_auto</string>
+    <string name="hawash_feed_auto_title" translatable="false">Abos automatisch aktualisieren</string>
+    <string name="hawash_feed_auto_summary" translatable="false">Alle 3 Stunden im WLAN (nicht bei niedrigem Akku) und beim Öffnen von „Abos“ im Auto, wenn älter als 1 Stunde</string>
+    <string name="hawash_fav_download_key" translatable="false">hawash_car_fav_download</string>
+    <string name="hawash_fav_download_title" translatable="false">★-Favoriten nachts herunterladen</string>
+    <string name="hawash_fav_download_summary" translatable="false">Titel aus Playlists mit ★ am Anfang als Audio laden – nur im WLAN, am Ladekabel und im Leerlauf. Im Auto wird die Datei statt des Streams gespielt.</string>
+    <string name="hawash_fav_limit_key" translatable="false">hawash_car_fav_limit</string>
+    <string name="hawash_fav_limit_title" translatable="false">Speicherlimit für Favoriten-Downloads</string>
+    <string name="hawash_loudness_key" translatable="false">hawash_car_loudness</string>
+    <string name="hawash_loudness_title" translatable="false">Lautstärke angleichen</string>
+    <string name="hawash_loudness_summary" translatable="false">Leise Titel lauter, laute nicht übersteuern (sanfter Kompressor)</string>
+    <string-array name="hawash_fav_limit_entries" translatable="false">
+        <item>1 GB</item>
+        <item>2 GB</item>
+        <item>5 GB</item>
+        <item>10 GB</item>
+        <item>20 GB</item>
+    </string-array>
+    <string-array name="hawash_fav_limit_values" translatable="false">
+        <item>1</item>
+        <item>2</item>
+        <item>5</item>
+        <item>10</item>
+        <item>20</item>
+    </string-array>
 </resources>

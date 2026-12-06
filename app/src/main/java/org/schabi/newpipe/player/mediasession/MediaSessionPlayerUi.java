@@ -20,6 +20,7 @@ import com.google.android.exoplayer2.Player.RepeatMode;
 import com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector;
 
 import org.schabi.newpipe.R;
+import org.schabi.newpipe.player.mediabrowser.HawashChapters;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.notification.NotificationActionData;
@@ -84,7 +85,14 @@ public class MediaSessionPlayerUi extends PlayerUi
 
         // force updating media session actions by resetting the previous ones
         prevNotificationActions = List.of();
+        hawashActionsSet = false;
         updateMediaSessionActions();
+
+        // Hawash Car: Kapitel-Sprünge aus Android Auto (Menü "Kapitel")
+        HawashChapters.setSeeker(ms -> {
+            player.seekTo(ms);
+            player.play();
+        });
     }
 
     @Override
@@ -96,6 +104,22 @@ public class MediaSessionPlayerUi extends PlayerUi
         sessionConnector.setQueueNavigator(null);
         mediaSession.setActive(false);
         prevNotificationActions = List.of();
+        HawashChapters.setSeeker(null);
+        HawashChapters.clear();
+    }
+
+    /** Hawash Car: wurden die eigenen Tasten schon an den Connector übergeben? */
+    private boolean hawashActionsSet = false;
+
+    @Override
+    public void onUpdateProgress(final int currentProgress,
+                                 final int duration,
+                                 final int bufferPercent) {
+        super.onUpdateProgress(currentProgress, duration, bufferPercent);
+        // Hawash Car: neues Kapitel erreicht → Untertitel in Android Auto aktualisieren
+        if (HawashChapters.updatePosition(currentProgress)) {
+            sessionConnector.invalidateMediaSessionMetadata();
+        }
     }
 
     @Override
@@ -148,6 +172,17 @@ public class MediaSessionPlayerUi extends PlayerUi
         };
     }
 
+    /** Hawash Car: "Kapitelname · Kanal", ohne Kapitel nur der Kanal. */
+    private String hawashSubtitle() {
+        final String uploader = player.getUploaderName();
+        final String chapter = player.exoPlayerIsNull() ? null
+                : HawashChapters.currentTitle(player.getExoPlayer().getCurrentPosition());
+        if (chapter == null || chapter.isEmpty()) {
+            return uploader;
+        }
+        return uploader == null || uploader.isEmpty() ? chapter : chapter + " · " + uploader;
+    }
+
     private MediaMetadataCompat buildMediaMetadata() {
         if (DEBUG) {
             Log.d(TAG, "buildMediaMetadata called");
@@ -156,7 +191,7 @@ public class MediaSessionPlayerUi extends PlayerUi
         // set title and artist
         final MediaMetadataCompat.Builder builder = new MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, player.getVideoTitle())
-                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, player.getUploaderName());
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, hawashSubtitle());
 
         // set duration (-1 for livestreams or if unknown, see the METADATA_KEY_DURATION docs)
         final long duration = player.getCurrentStreamInfo()
@@ -218,13 +253,17 @@ public class MediaSessionPlayerUi extends PlayerUi
                 .collect(Collectors.toList());
 
         // avoid costly notification actions update, if nothing changed from last time
-        if (!newNotificationActions.equals(prevNotificationActions)) {
+        if (!hawashActionsSet || !newNotificationActions.equals(prevNotificationActions)) {
+            hawashActionsSet = true;
             prevNotificationActions = newNotificationActions;
             // Hawash Car: zuerst die Sprung-Tasten −30 s / +30 s, dann die NewPipe-Aktionen
             final List<MediaSessionConnector.CustomActionProvider> providers =
                     new java.util.ArrayList<>();
             providers.add(new HawashSkipActionProvider(context, false));
             providers.add(new HawashSkipActionProvider(context, true));
+            // nur sichtbar, wenn der Titel Kapitel hat
+            providers.add(new HawashChapterActionProvider(context, false));
+            providers.add(new HawashChapterActionProvider(context, true));
             newNotificationActions.stream()
                     .map(data -> new SessionConnectorActionProvider(data, context))
                     .forEach(providers::add);
@@ -293,7 +332,10 @@ public class MediaSessionPlayerUi extends PlayerUi
     @Override
     public void onMetadataChanged(@NonNull final StreamInfo info) {
         super.onMetadataChanged(info);
+        // Hawash Car: Kapitel des neuen Titels übernehmen (ohne Kapitel: alles wie bisher)
+        HawashChapters.update(info.getStreamSegments());
         updateMediaSessionActions();
+        sessionConnector.invalidateMediaSessionPlaybackState();
     }
 
     @Override
