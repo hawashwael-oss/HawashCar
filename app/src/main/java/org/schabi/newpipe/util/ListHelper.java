@@ -746,7 +746,29 @@ public final class ListHelper {
             final @NonNull Context context) {
         final MediaFormat defaultFormat = getDefaultFormat(context,
                 R.string.default_audio_format_key, R.string.default_audio_format_value);
+        // Hawash Car: Datensparmodus – bei mobilen Daten Audio bis ca. 128 kbit/s bevorzugen
+        if (isMeteredNetwork(context) && PreferenceManager.getDefaultSharedPreferences(context)
+                .getBoolean(context.getString(R.string.hawash_data_saver_key), true)) {
+            return getHawashDataSaverComparator(defaultFormat);
+        }
         return getAudioFormatComparator(defaultFormat, isLimitingDataUsage(context));
+    }
+
+    /**
+     * Hawash Car: bevorzugt den Audio-Stream mit der höchsten Bitrate bis 130 kbit/s
+     * (typisch ~128 kbit/s); nur wenn es keinen solchen gibt, den sparsamsten darüber.
+     * Der bevorzugte Stream wird zuletzt einsortiert.
+     */
+    private static Comparator<AudioStream> getHawashDataSaverComparator(
+            @Nullable final MediaFormat defaultFormat) {
+        final int maxKbps = 130;
+        return Comparator.<AudioStream>comparingInt(s ->
+                        s.getAverageBitrate() > 0 && s.getAverageBitrate() <= maxKbps ? 1 : 0)
+                .thenComparingInt(s -> s.getAverageBitrate() > 0
+                        && s.getAverageBitrate() <= maxKbps
+                        ? s.getAverageBitrate() : -Math.abs(s.getAverageBitrate()))
+                .thenComparing(AudioStream::getFormat, (o1, o2) -> defaultFormat == null
+                        ? 0 : Boolean.compare(o1 == defaultFormat, o2 == defaultFormat));
     }
 
     /**

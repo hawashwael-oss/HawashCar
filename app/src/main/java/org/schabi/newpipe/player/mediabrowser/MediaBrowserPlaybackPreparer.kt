@@ -64,12 +64,49 @@ class MediaBrowserPlaybackPreparer(
     override fun getSupportedPrepareActions(): Long {
         // Hawash Car: zusätzlich Sprachsuche ("Spiel <Begriff> auf Hawash Car")
         return PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID or
+            PlaybackStateCompat.ACTION_PREPARE or
             PlaybackStateCompat.ACTION_PREPARE_FROM_SEARCH or
             PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH
     }
 
     override fun onPrepare(playWhenReady: Boolean) {
         onPrepare.accept(playWhenReady)
+    }
+
+    /**
+     * Hawash Car: nach einem Kaltstart (kein Player vorhanden) die gespeicherte Warteschlange
+     * an der gespeicherten Position fortsetzen – z. B. bei "Musik automatisch starten" in
+     * Android Auto. Ohne gespeicherte Warteschlange wird der Verlauf fortgesetzt.
+     */
+    fun resume(playWhenReady: Boolean) {
+        disposable?.dispose()
+        disposable = resumeQueue()
+            .subscribeOn(Schedulers.io())
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribe(
+                { playQueue ->
+                    clearMediaSessionError.run()
+                    NavigationHelper.playOnBackgroundPlayer(context, playQueue, playWhenReady)
+                },
+                { throwable ->
+                    Log.e(TAG, "Fortsetzen fehlgeschlagen", throwable)
+                    if (throwable is HawashVoiceSearch.NoResultsException) {
+                        setMediaSessionError.accept(
+                            context.getString(R.string.hawash_aa_nothing_to_resume),
+                            PlaybackStateCompat.ERROR_CODE_UNKNOWN_ERROR
+                        )
+                    } else {
+                        onPrepareError(throwable)
+                    }
+                }
+            )
+    }
+
+    private fun resumeQueue(): Single<PlayQueue> {
+        return Single.fromCallable { java.util.Optional.ofNullable(HawashResume.restore(context)) }
+            .flatMap { saved ->
+                if (saved.isPresent) Single.just(saved.get()) else HawashVoiceSearch.buildQueue(context, null)
+            }
     }
 
     override fun onPrepareFromMediaId(mediaId: String, playWhenReady: Boolean, extras: Bundle?) {
@@ -181,6 +218,18 @@ class MediaBrowserPlaybackPreparer(
                 )
 
                 ID_HISTORY -> extractPlayQueueFromHistoryMediaId(mediaId, path)
+
+                // Hawash Car
+                ID_RESUME -> resumeQueue()
+
+                ID_DOWNLOADS -> {
+                    val index = path.firstOrNull()?.toIntOrNull() ?: throw parseError(mediaId)
+                    Single.fromCallable {
+                        val items = HawashLocal.downloads(context)
+                        if (items.isEmpty()) throw ContentNotAvailableException("Keine Downloads")
+                        SinglePlayQueue(items, index.coerceIn(0, items.size - 1)) as PlayQueue
+                    }
+                }
 
                 ID_INFO_ITEM -> extractPlayQueueFromInfoItemMediaId(
                     mediaId,

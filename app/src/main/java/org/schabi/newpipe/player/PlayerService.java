@@ -112,6 +112,13 @@ public final class PlayerService extends MediaBrowserServiceCompat {
         );
         sessionConnector.setPlaybackPreparer(mediaBrowserPlaybackPreparer);
 
+        // Hawash Car: "Play"/"Prepare" ohne laufenden Player (Kaltstart, z. B. Android Auto
+        // "Musik automatisch starten") setzt die gespeicherte Warteschlange fort.
+        HawashSessionCallback.install(mediaSession, sessionConnector,
+                () -> player != null,
+                playWhenReady -> mediaBrowserPlaybackPreparer.resume(playWhenReady));
+        publishResumableState();
+
         // Note: you might be tempted to create the player instance and call startForeground here,
         // but be aware that the Android system might start the service just to perform media
         // queries. In those cases creating a player instance is a waste of resources, and calling
@@ -157,6 +164,18 @@ public final class PlayerService extends MediaBrowserServiceCompat {
             }
         }
 
+        if (player == null && isColdPlayButton(intent)) {
+            // Hawash Car: Play-Taste (Auto/Kopfhörer) nach Kaltstart → dort weiterspielen,
+            // wo zuletzt aufgehört wurde
+            final org.schabi.newpipe.player.playqueue.PlayQueue saved =
+                    org.schabi.newpipe.player.mediabrowser.HawashResume.restore(this);
+            if (saved != null) {
+                NotificationUtil.startForegroundWithDummyNotification(this);
+                org.schabi.newpipe.util.NavigationHelper.playOnBackgroundPlayer(this, saved, true);
+                return START_NOT_STICKY;
+            }
+        }
+
         if (player == null) {
             // No need to process media button's actions or other system intents if the player is
             // not running. However, since the current intent might have been issued by the system
@@ -177,6 +196,56 @@ public final class PlayerService extends MediaBrowserServiceCompat {
                 .ifPresent(ui -> ui.handleMediaButtonIntent(intent));
 
         return START_NOT_STICKY;
+    }
+
+    /** Hawash Car: ist das eine "Play"-Medientaste? */
+    private static boolean isColdPlayButton(@Nullable final Intent intent) {
+        if (intent == null || !Intent.ACTION_MEDIA_BUTTON.equals(intent.getAction())) {
+            return false;
+        }
+        final android.view.KeyEvent key =
+                intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+        if (key == null || key.getAction() != android.view.KeyEvent.ACTION_DOWN) {
+            return false;
+        }
+        final int code = key.getKeyCode();
+        return code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+                || code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                || code == android.view.KeyEvent.KEYCODE_HEADSETHOOK;
+    }
+
+    /**
+     * Hawash Car: solange kein Player läuft, der Medien-Sitzung "Play" anbieten und den zuletzt
+     * gespielten Titel zeigen – damit Android Auto die App automatisch fortsetzen kann.
+     */
+    private void publishResumableState() {
+        if (player != null) {
+            return;
+        }
+        try {
+            final org.schabi.newpipe.extractor.stream.StreamInfoItem current =
+                    org.schabi.newpipe.player.mediabrowser.HawashResume.current(this);
+            if (current == null) {
+                return;
+            }
+            mediaSession.setPlaybackState(new android.support.v4.media.session
+                    .PlaybackStateCompat.Builder()
+                    .setActions(android.support.v4.media.session.PlaybackStateCompat.ACTION_PLAY
+                            | android.support.v4.media.session.PlaybackStateCompat
+                            .ACTION_PLAY_PAUSE
+                            | mediaBrowserPlaybackPreparer.getSupportedPrepareActions())
+                    .setState(android.support.v4.media.session.PlaybackStateCompat.STATE_PAUSED,
+                            0, 0f)
+                    .build());
+            mediaSession.setMetadata(new android.support.v4.media.MediaMetadataCompat.Builder()
+                    .putString(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_TITLE,
+                            current.getName())
+                    .putString(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_ARTIST,
+                            current.getUploaderName())
+                    .build());
+        } catch (final Exception e) {
+            Log.w(TAG, "Fortsetzungs-Status konnte nicht gesetzt werden", e);
+        }
     }
 
     public void stopForImmediateReusing() {
