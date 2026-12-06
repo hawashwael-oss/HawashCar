@@ -144,7 +144,20 @@ public class PlayQueueItem implements Serializable {
             return Single.fromCallable(() -> org.schabi.newpipe.player.mediabrowser.HawashLocal
                     .info(this.serviceId, this.url, this.title, this.streamType));
         }
-        return ExtractorHelper.getStreamInfo(this.serviceId, this.url, false)
+        // Hawash Car: im Auto (Audio-Player) oder ohne Netz die Offline-Datei bevorzugen
+        final Single<StreamInfo> network =
+                ExtractorHelper.getStreamInfo(this.serviceId, this.url, false);
+        return Single.defer(() -> {
+                    StreamInfo offline = null;
+                    try {
+                        offline = org.schabi.newpipe.player.mediabrowser.HawashLocal.offlineInfo(
+                                org.schabi.newpipe.App.getInstance(), serviceId, url, title,
+                                streamType, uploader, thumbnails, duration);
+                    } catch (final Exception ignored) {
+                        // im Zweifel normal streamen
+                    }
+                    return offline != null ? Single.just(offline) : network;
+                })
                 .subscribeOn(Schedulers.io())
                 .doOnError(throwable -> error = throwable);
     }

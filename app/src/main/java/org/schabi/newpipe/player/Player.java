@@ -365,6 +365,8 @@ public final class Player implements PlaybackListener, Listener {
         }
         initUIsForCurrentPlayerType();
         isAudioOnly = audioPlayerSelected();
+        // Hawash Car: im Audio-Player (Android Auto) Offline-Dateien bevorzugen
+        org.schabi.newpipe.player.mediabrowser.HawashOffline.setAudioMode(audioPlayerSelected());
 
         if (intent.hasExtra(PLAYBACK_QUALITY)) {
             videoResolver.setPlaybackQuality(intent.getStringExtra(PLAYBACK_QUALITY));
@@ -633,6 +635,9 @@ public final class Player implements PlaybackListener, Listener {
                 .setUsePlatformDiagnostics(false)
                 .build();
         simpleExoPlayer.addListener(this);
+        // Hawash Car: Lautstärke zwischen Titeln angleichen
+        org.schabi.newpipe.player.mediabrowser.HawashLoudness.attach(
+                context, simpleExoPlayer.getAudioSessionId());
         simpleExoPlayer.setPlayWhenReady(playOnReady);
         simpleExoPlayer.setSeekParameters(PlayerHelper.getSeekParameters(context));
         simpleExoPlayer.setWakeMode(C.WAKE_MODE_NETWORK);
@@ -702,6 +707,7 @@ public final class Player implements PlaybackListener, Listener {
         saveStreamProgressState();
         setRecovery();
         stopActivityBinding();
+        org.schabi.newpipe.player.mediabrowser.HawashLoudness.release();
 
         destroyPlayer();
         unregisterBroadcastReceiver();
@@ -1907,6 +1913,12 @@ public final class Player implements PlaybackListener, Listener {
         // Hawash Car: Warteschlange + Position für "Weiterhören"/Autostart merken
         org.schabi.newpipe.player.mediabrowser.HawashResume.save(
                 context, playQueue, simpleExoPlayer.getContentPosition());
+    }
+
+    /** Hawash Car: neue Audio-Session → Lautstärke-Angleichung neu anhängen. */
+    @Override
+    public void onAudioSessionIdChanged(final int audioSessionId) {
+        org.schabi.newpipe.player.mediabrowser.HawashLoudness.attach(context, audioSessionId);
     }
 
     public void saveStreamProgressStateCompleted() {

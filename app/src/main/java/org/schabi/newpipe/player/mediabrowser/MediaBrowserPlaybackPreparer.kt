@@ -114,6 +114,16 @@ class MediaBrowserPlaybackPreparer(
             Log.d(TAG, "onPrepareFromMediaId($mediaId, $playWhenReady, $extras)")
         }
 
+        // Hawash Car: Kapitel antippen → im laufenden Titel an die Stelle springen
+        val chapterPath = mediaId.toUri().pathSegments
+        if (chapterPath.size == 2 && chapterPath[0] == ID_CHAPTERS) {
+            val ms = chapterPath[1].toLongOrNull()
+            if (ms != null && HawashChapters.seekTo(ms)) {
+                clearMediaSessionError.run()
+            }
+            return
+        }
+
         disposable?.dispose()
         disposable = extractPlayQueueFromMediaId(mediaId)
             .subscribeOn(Schedulers.io())

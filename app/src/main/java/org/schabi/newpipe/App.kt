@@ -106,6 +106,8 @@ open class App :
         BridgeStateSaverInitializer.init(this)
         StateSaver.init(this)
         initNotificationChannels()
+        // Hawash Car: Abos alle 3 Stunden (WLAN) und ★-Favoriten nachts herunterladen
+        org.schabi.newpipe.player.mediabrowser.HawashWork.init(this)
 
         ServiceHelper.initServices(this)
 

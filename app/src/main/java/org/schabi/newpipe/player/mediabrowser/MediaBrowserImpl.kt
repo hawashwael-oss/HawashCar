@@ -52,13 +52,18 @@ import org.schabi.newpipe.util.image.ImageStrategy
 class MediaBrowserImpl(
     private val context: Context,
     // parentId
-    notifyChildrenChanged: Consumer<String>
+    private val notifyChildrenChanged: Consumer<String>
 ) {
     private val packageValidator = PackageValidator(context)
     private val database = NewPipeDatabase.getInstance(context)
     private var disposables = CompositeDisposable()
 
     init {
+        // Hawash Car: Kapitel-Eintrag ein-/ausblenden, wenn sich die Kapitel ändern
+        HawashChapters.onListChanged = Runnable {
+            notifyChildrenChanged.accept(ID_HOME)
+            notifyChildrenChanged.accept(ID_CHAPTERS)
+        }
         // this will listen to changes in the bookmarks until this MediaBrowserImpl is dispose()d
         disposables.add(
             getMergedPlaylists().subscribe { notifyChildrenChanged.accept(ID_BOOKMARKS) }
@@ -174,6 +179,8 @@ class MediaBrowserImpl(
                 ID_FAVORITES -> return populateFavorites()
 
                 ID_DOWNLOADS -> return populateDownloads()
+
+                ID_CHAPTERS -> return populateChapters()
 
                 ID_FEED -> return populateFeed()
 
@@ -373,6 +380,16 @@ class MediaBrowserImpl(
         return Single.fromCallable {
             listOfNotNull(
                 createResumeMediaItem(),
+                // nur sichtbar, wenn der aktuelle Titel Kapitel hat
+                if (HawashChapters.has()) {
+                    createRootMediaItem(
+                        ID_CHAPTERS,
+                        context.getString(R.string.hawash_aa_chapters),
+                        R.drawable.ic_hawash_aa_chapters
+                    )
+                } else {
+                    null
+                },
                 createRootMediaItem(
                     ID_FAVORITES,
                     context.getString(R.string.hawash_aa_favorites),
@@ -449,6 +466,23 @@ class MediaBrowserImpl(
             }
     }
 
+    /** Kapitel des laufenden Titels: Antippen springt an die Startzeit. */
+    private fun populateChapters(): Single<List<MediaBrowserCompat.MediaItem>> {
+        return Single.fromCallable {
+            HawashChapters.list().map { chapter ->
+                val description = MediaDescriptionCompat.Builder()
+                    .setMediaId(
+                        buildMediaId().appendPath(ID_CHAPTERS).appendPath(chapter.startMs.toString())
+                            .build().toString()
+                    )
+                    .setTitle(chapter.title)
+                    .setSubtitle(HawashChapters.formatTime(chapter.startMs))
+                    .build()
+                MediaBrowserCompat.MediaItem(description, MediaBrowserCompat.MediaItem.FLAG_PLAYABLE)
+            }
+        }
+    }
+
     private fun populateDownloads(): Single<List<MediaBrowserCompat.MediaItem>> {
         return Single.fromCallable {
             HawashLocal.downloads(context).mapIndexed { index, item ->
@@ -470,6 +504,8 @@ class MediaBrowserImpl(
 
     //region Hawash Car: Abos und Trends
     private fun populateFeed(): Single<List<MediaBrowserCompat.MediaItem>> {
+        // älter als 1 Stunde? → einmal im Hintergrund aktualisieren, dann Liste neu laden
+        HawashWork.refreshFeedIfStale(context) { notifyChildrenChanged.accept(ID_FEED) }
         return database.feedDAO()
             .getStreams(FeedGroupEntity.GROUP_ALL_ID, true, true, null)
             .defaultIfEmpty(emptyList())
