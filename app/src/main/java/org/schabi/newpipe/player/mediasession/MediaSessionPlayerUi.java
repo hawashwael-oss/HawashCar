@@ -220,10 +220,16 @@ public class MediaSessionPlayerUi extends PlayerUi
         // avoid costly notification actions update, if nothing changed from last time
         if (!newNotificationActions.equals(prevNotificationActions)) {
             prevNotificationActions = newNotificationActions;
+            // Hawash Car: zuerst die Sprung-Tasten −30 s / +30 s, dann die NewPipe-Aktionen
+            final List<MediaSessionConnector.CustomActionProvider> providers =
+                    new java.util.ArrayList<>();
+            providers.add(new HawashSkipActionProvider(context, false));
+            providers.add(new HawashSkipActionProvider(context, true));
+            newNotificationActions.stream()
+                    .map(data -> new SessionConnectorActionProvider(data, context))
+                    .forEach(providers::add);
             sessionConnector.setCustomActionProviders(
-                    newNotificationActions.stream()
-                            .map(data -> new SessionConnectorActionProvider(data, context))
-                            .toArray(SessionConnectorActionProvider[]::new));
+                    providers.toArray(new MediaSessionConnector.CustomActionProvider[0]));
         }
     }
 

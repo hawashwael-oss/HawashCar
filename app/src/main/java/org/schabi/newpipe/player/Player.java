@@ -1859,12 +1859,19 @@ public final class Player implements PlaybackListener, Listener {
     //region StreamInfo history: views and progress
 
     private void registerStreamViewed() {
-        getCurrentStreamInfo().ifPresent(info -> databaseUpdateDisposable
+        getCurrentStreamInfo()
+                // Hawash Car: lokale Downloads nicht in den Verlauf schreiben
+                .filter(info -> !org.schabi.newpipe.player.mediabrowser.HawashLocal
+                        .isLocal(info.getUrl()))
+                .ifPresent(info -> databaseUpdateDisposable
                 .add(recordManager.onViewed(info).onErrorComplete().subscribe()));
     }
 
     private void saveStreamProgressState(final long progressMillis) {
-        getCurrentStreamInfo().ifPresent(info -> {
+        getCurrentStreamInfo()
+                .filter(info -> !org.schabi.newpipe.player.mediabrowser.HawashLocal
+                        .isLocal(info.getUrl()))
+                .ifPresent(info -> {
             if (!prefs.getBoolean(context.getString(R.string.enable_watch_history_key), true)) {
                 return;
             }
@@ -1897,6 +1904,9 @@ public final class Player implements PlaybackListener, Listener {
         // wants to play prev or next stream from the queue
         playQueue.setRecovery(playQueue.getIndex(), simpleExoPlayer.getContentPosition());
         saveStreamProgressState(simpleExoPlayer.getCurrentPosition());
+        // Hawash Car: Warteschlange + Position für "Weiterhören"/Autostart merken
+        org.schabi.newpipe.player.mediabrowser.HawashResume.save(
+                context, playQueue, simpleExoPlayer.getContentPosition());
     }
 
     public void saveStreamProgressStateCompleted() {

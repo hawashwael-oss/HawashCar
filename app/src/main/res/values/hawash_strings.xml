@@ -5,4 +5,16 @@
     <string name="hawash_aa_trends" translatable="false">Trends</string>
     <string name="hawash_voice_no_results" translatable="false">Keine Treffer für „%1$s“</string>
     <string name="hawash_voice_error" translatable="false">Hawash Car: Suche fehlgeschlagen – bitte Internetverbindung prüfen</string>
+    <string name="hawash_aa_home" translatable="false">Hawash Car</string>
+    <string name="hawash_aa_resume" translatable="false">Weiterhören</string>
+    <string name="hawash_aa_favorites" translatable="false">Favoriten</string>
+    <string name="hawash_aa_playlists" translatable="false">Playlists</string>
+    <string name="hawash_aa_history" translatable="false">Verlauf</string>
+    <string name="hawash_aa_downloads" translatable="false">Downloads</string>
+    <string name="hawash_aa_nothing_to_resume" translatable="false">Noch nichts zum Weiterhören – spiel zuerst etwas ab</string>
+    <string name="hawash_skip_back" translatable="false">−30 s</string>
+    <string name="hawash_skip_forward" translatable="false">+30 s</string>
+    <string name="hawash_data_saver_key" translatable="false">hawash_car_data_saver</string>
+    <string name="hawash_data_saver_title" translatable="false">Datensparmodus im Auto</string>
+    <string name="hawash_data_saver_summary" translatable="false">Bei mobilen Daten nur Audio in niedrigerer Qualität (bis ca. 128 kbit/s) laden, im WLAN normale Qualität</string>
 </resources>

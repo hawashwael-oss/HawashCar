@@ -57,3 +57,8 @@
 
 # See https://github.com/TeamNewPipe/NewPipe/issues/13508
 -keep class org.ocpsoft.prettytime.i18n.Resources* { *; }
+
+## Hawash Car: HawashSessionCallback liest per Reflection den Callback des MediaSessionConnector
+-keepclassmembers class com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector {
+    private ** componentListener;
+}
