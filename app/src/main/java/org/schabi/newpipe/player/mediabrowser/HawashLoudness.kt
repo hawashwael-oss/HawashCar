@@ -38,7 +38,7 @@ object HawashLoudness {
             } else {
                 enhancer = LoudnessEnhancer(audioSessionId).apply {
                     setTargetGain(400) // +4 dB, sehr zurückhaltend
-                    enabled = true
+                    setEnabled(true)
                 }
             }
         } catch (e: Throwable) {
