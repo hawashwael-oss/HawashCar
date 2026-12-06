@@ -12,6 +12,11 @@ internal const val ID_HISTORY = "history"
 // Hawash Car
 internal const val ID_FEED = "feed"
 internal const val ID_KIOSKS = "kiosks"
+internal const val ID_HOME = "home"
+internal const val ID_RESUME = "resume"
+internal const val ID_FAVORITES = "favorites"
+internal const val ID_DOWNLOADS = "downloads"
+internal const val ID_RECENT = "recent"
 internal const val ID_INFO_ITEM = "item"
 
 internal const val ID_LOCAL = "local"

@@ -87,9 +87,16 @@ class MediaBrowserImpl(
         }
 
         if (rootHints?.getBoolean(EXTRA_RECENT, false) == true) {
-            // the system is asking for a root to do media resumption, but we can't handle that yet,
-            // see https://developer.android.com/media/implement/surfaces/mobile#mediabrowserservice_implementation
-            return null
+            // Hawash Car: Wiedergabe-Fortsetzung durch das System (Media Resumption)
+            if (!HawashResume.hasSaved(context)) {
+                return null
+            }
+            val recentExtras = Bundle()
+            recentExtras.putBoolean(EXTRA_RECENT, true)
+            return MediaBrowserServiceCompat.BrowserRoot(
+                buildMediaId().appendPath(ID_RECENT).build().toString(),
+                recentExtras
+            )
         }
 
         val extras = Bundle()
@@ -127,28 +134,14 @@ class MediaBrowserImpl(
             val path = ArrayList(parentIdUri.pathSegments)
 
             if (path.isEmpty()) {
+                // Hawash Car: ein einziger Reiter, darin die Einträge in fester Reihenfolge
+                // (Android Auto zeigt höchstens 4 Reiter und keine abspielbaren Einträge als Reiter)
                 return Single.just(
                     listOf(
-                        // Hawash Car: Abo-Feed und Trends
                         createRootMediaItem(
-                            ID_FEED,
-                            context.resources.getString(R.string.hawash_aa_feed),
-                            R.drawable.ic_hawash_aa_feed
-                        ),
-                        createRootMediaItem(
-                            ID_KIOSKS,
-                            context.resources.getString(R.string.hawash_aa_trends),
-                            R.drawable.ic_hawash_aa_trends
-                        ),
-                        createRootMediaItem(
-                            ID_BOOKMARKS,
-                            context.resources.getString(R.string.tab_bookmarks_short),
-                            R.drawable.ic_bookmark_white
-                        ),
-                        createRootMediaItem(
-                            ID_HISTORY,
-                            context.resources.getString(R.string.action_history),
-                            R.drawable.ic_history_white
+                            ID_HOME,
+                            context.resources.getString(R.string.hawash_aa_home),
+                            R.drawable.ic_hawash_aa_resume
                         )
                     )
                 )
@@ -173,6 +166,14 @@ class MediaBrowserImpl(
                 }
 
                 ID_HISTORY -> return populateHistory()
+
+                ID_HOME -> return populateHome()
+
+                ID_RECENT -> return Single.fromCallable { listOfNotNull(createResumeMediaItem()) }
+
+                ID_FAVORITES -> return populateFavorites()
+
+                ID_DOWNLOADS -> return populateDownloads()
 
                 ID_FEED -> return populateFeed()
 
@@ -366,6 +367,106 @@ class MediaBrowserImpl(
             MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
         )
     }
+
+    //region Hawash Car: Hauptmenü
+    private fun populateHome(): Single<List<MediaBrowserCompat.MediaItem>> {
+        return Single.fromCallable {
+            listOfNotNull(
+                createResumeMediaItem(),
+                createRootMediaItem(
+                    ID_FAVORITES,
+                    context.getString(R.string.hawash_aa_favorites),
+                    R.drawable.ic_hawash_aa_fav
+                ),
+                createRootMediaItem(
+                    ID_FEED,
+                    context.getString(R.string.hawash_aa_feed),
+                    R.drawable.ic_hawash_aa_feed
+                ),
+                createRootMediaItem(
+                    ID_KIOSKS,
+                    context.getString(R.string.hawash_aa_trends),
+                    R.drawable.ic_hawash_aa_trends
+                ),
+                createRootMediaItem(
+                    ID_BOOKMARKS,
+                    context.getString(R.string.hawash_aa_playlists),
+                    R.drawable.ic_hawash_aa_playlists
+                ),
+                createRootMediaItem(
+                    ID_HISTORY,
+                    context.getString(R.string.hawash_aa_history),
+                    R.drawable.ic_hawash_aa_history
+                ),
+                createRootMediaItem(
+                    ID_DOWNLOADS,
+                    context.getString(R.string.hawash_aa_downloads),
+                    R.drawable.ic_hawash_aa_downloads
+                )
+            )
+        }.subscribeOn(Schedulers.io())
+    }
+
+    /** "Weiterhören": abspielbarer Eintrag mit dem zuletzt gespielten Titel. */
+    private fun createResumeMediaItem(): MediaBrowserCompat.MediaItem? {
+        val current = HawashResume.current(context)
+        val builder = MediaDescriptionCompat.Builder()
+            .setMediaId(buildMediaId().appendPath(ID_RESUME).build().toString())
+            .setTitle(context.getString(R.string.hawash_aa_resume))
+            .setSubtitle(current?.name ?: context.getString(R.string.hawash_aa_history))
+        val thumb = current?.let { ImageStrategy.choosePreferredImage(it.thumbnails) }
+        if (thumb != null) {
+            builder.setIconUri(imageUriOrNullIfDisabled(thumb))
+        } else {
+            val res = context.resources
+            val icon = R.drawable.ic_hawash_aa_resume
+            builder.setIconUri(
+                Uri.Builder()
+                    .scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
+                    .authority(res.getResourcePackageName(icon))
+                    .appendPath(res.getResourceTypeName(icon))
+                    .appendPath(res.getResourceEntryName(icon))
+                    .build()
+            )
+        }
+        return MediaBrowserCompat.MediaItem(
+            builder.build(),
+            MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
+        )
+    }
+
+    /** Lokale Playlists mit "★" am Anfang – sonst die ersten 3 lokalen Playlists. */
+    private fun populateFavorites(): Single<List<MediaBrowserCompat.MediaItem>> {
+        return getMergedPlaylists().firstOrError()
+            .map { all ->
+                val local = all.filter { it !is PlaylistRemoteEntity }
+                val starred = local.filter { (it.orderingName ?: "").trimStart().startsWith("★") }
+                (starred.ifEmpty { local.take(3) }).map { createPlaylistMediaItem(it) }
+            }
+            .onErrorReturn { e ->
+                Log.e(TAG, "Favoriten konnten nicht geladen werden: $e")
+                emptyList()
+            }
+    }
+
+    private fun populateDownloads(): Single<List<MediaBrowserCompat.MediaItem>> {
+        return Single.fromCallable {
+            HawashLocal.downloads(context).mapIndexed { index, item ->
+                val description = MediaDescriptionCompat.Builder()
+                    .setMediaId(
+                        buildMediaId().appendPath(ID_DOWNLOADS).appendPath(index.toString())
+                            .build().toString()
+                    )
+                    .setTitle(item.name)
+                    .setSubtitle(item.uploaderName)
+                    .build()
+                MediaBrowserCompat.MediaItem(description, MediaBrowserCompat.MediaItem.FLAG_PLAYABLE)
+            }
+        }
+            .subscribeOn(Schedulers.io())
+            .onErrorReturn { emptyList() }
+    }
+    //endregion
 
     //region Hawash Car: Abos und Trends
     private fun populateFeed(): Single<List<MediaBrowserCompat.MediaItem>> {
