@@ -66,8 +66,14 @@ public class VideoPlaybackResolver implements PlaybackResolver {
     @Nullable
     public MediaSource resolve(@NonNull final StreamInfo info) {
         // Hawash Car: lokale Datei (Downloads) direkt abspielen
-        if (org.schabi.newpipe.player.mediabrowser.HawashLocal.isLocal(info.getUrl())) {
-            return org.schabi.newpipe.player.mediabrowser.HawashLocal.buildSource(context, info);
+        if (org.schabi.newpipe.player.mediabrowser.HawashLocal.isLocal(info.getUrl())
+                || (info.getVideoStreams().isEmpty() && info.getAudioStreams().isEmpty()
+                && info.getVideoOnlyStreams().isEmpty())) {
+            final MediaSource offline = org.schabi.newpipe.player.mediabrowser.HawashLocal
+                    .offlineSource(context, info);
+            if (offline != null) {
+                return offline;
+            }
         }
         final MediaSource liveSource = PlaybackResolver.maybeBuildLiveMediaSource(dataSource, info);
         if (liveSource != null) {

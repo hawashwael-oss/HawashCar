@@ -50,6 +50,39 @@ object HawashLocal {
         }
     }
 
+    /**
+     * Hawash Car: ist der Titel offline vorhanden und läuft der Audio-Player (Android Auto) oder
+     * gibt es kein Netz, wird eine StreamInfo ohne Netzwerkzugriff gebaut – die Datei wird dann
+     * vom Resolver direkt abgespielt. Sonst null (normal streamen).
+     */
+    @JvmStatic
+    fun offlineInfo(
+        context: Context,
+        serviceId: Int,
+        url: String,
+        title: String?,
+        streamType: StreamType?,
+        uploader: String?,
+        thumbnails: List<org.schabi.newpipe.extractor.Image>?,
+        durationSec: Long
+    ): StreamInfo? {
+        if (!HawashOffline.audioMode && isOnline(context)) return null
+        HawashOffline.uriFor(context, url) ?: return null
+        return info(serviceId, url, title, streamType).apply {
+            uploader?.let { uploaderName = it }
+            thumbnails?.let { this.thumbnails = it }
+            if (durationSec > 0) duration = durationSec
+        }
+    }
+
+    @JvmStatic
+    fun isOnline(context: Context): Boolean = try {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        cm?.activeNetwork != null
+    } catch (_: Throwable) {
+        true
+    }
+
     /** Minimale StreamInfo für eine lokale Datei – ohne Netzwerkzugriff. */
     @JvmStatic
     fun info(serviceId: Int, url: String, title: String?, streamType: StreamType?): StreamInfo {
@@ -61,14 +94,29 @@ object HawashLocal {
 
     /** Medienquelle direkt aus der Datei (offline). */
     @JvmStatic
-    fun buildSource(context: Context, info: StreamInfo): MediaSource {
+    fun buildSource(context: Context, info: StreamInfo): MediaSource = buildSource(context, info, info.url)
+
+    /** Medienquelle aus der Datei [fileUri]; Metadaten (Titel, Kanal) kommen aus [info]. */
+    @JvmStatic
+    fun buildSource(context: Context, info: StreamInfo, fileUri: String): MediaSource {
         return ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context))
             .createMediaSource(
                 MediaItem.Builder()
                     .setTag(StreamInfoTag.of(info))
-                    .setUri(Uri.parse(info.url))
-                    .setCustomCacheKey(info.url)
+                    .setUri(Uri.parse(fileUri))
+                    .setCustomCacheKey(fileUri)
                     .build()
             )
+    }
+
+    /**
+     * Wählt, falls vorhanden, die Offline-Datei für den Titel [info]. Gibt null zurück, wenn
+     * gestreamt werden soll.
+     */
+    @JvmStatic
+    fun offlineSource(context: Context, info: StreamInfo): MediaSource? {
+        if (isLocal(info.url)) return buildSource(context, info)
+        val uri = HawashOffline.uriFor(context, info.url) ?: return null
+        return buildSource(context, info, uri)
     }
 }
