@@ -2,7 +2,7 @@ name: upstream-sync
 
 on:
   schedule:
-    - cron: "17 3 * * 1"   # montags 04:17 Uhr (Winterzeit)
+    - cron: "17 3 * * *"   # täglich 04:17 Uhr (Winterzeit) – wartet auf den Fix für HTTP 403
   workflow_dispatch:
 
 concurrency:
@@ -37,6 +37,30 @@ jobs:
           echo "Aktuell: $CURRENT · Neuester NewPipe-Release: $LATEST" >> "$GITHUB_STEP_SUMMARY"
           if [ "$CURRENT" = "$LATEST" ]; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
 
+      # Ohne neuen App-Release: neuere NewPipeExtractor-Version (z. B. mit 403-Fix) übernehmen
+      - name: Neuen NewPipeExtractor-Release suchen
+        id: extractor
+        if: steps.check.outputs.new != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CUR=$(grep -E '^teamnewpipe-newpipe-extractor *=' gradle/libs.versions.toml | sed -E 's/.*"(.*)"/\1/')
+          LAT=$(git ls-remote --tags https://github.com/TeamNewPipe/NewPipeExtractor.git 'refs/tags/v*' | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          echo "Extractor: $CUR · neuester: $LAT" >> "$GITHUB_STEP_SUMMARY"
+          STATE=$(gh api repos/TeamNewPipe/NewPipe/issues/13824 --jq .state 2>/dev/null || echo "?")
+          echo "NewPipe-Issue #13824 (HTTP 403): $STATE" >> "$GITHUB_STEP_SUMMARY"
+          NEWER=$(printf '%s\n%s\n' "$CUR" "$LAT" | sort -V | tail -1)
+          if [ -n "$LAT" ] && [ "$NEWER" = "$LAT" ] && [ "$CUR" != "$LAT" ]; then
+            sed -i -E "s/^(teamnewpipe-newpipe-extractor *= *\")[^\"]*\"/\1$LAT\"/" gradle/libs.versions.toml
+            git config user.name "Hawash Car Bot"
+            git config user.email "hawash-car-bot@users.noreply.github.com"
+            git commit -am "Hawash Car: NewPipeExtractor $CUR → $LAT"
+            echo "latest=$LAT" >> "$GITHUB_OUTPUT"
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Branch hawash auf den neuen Tag rebasen
         id: rebase
         if: steps.check.outputs.new == 'true'
@@ -53,7 +77,7 @@ jobs:
       # Veröffentlicht wird nur, wenn der Build gelingt (sonst bricht der Schritt vorher ab)
       - name: Bauen und veröffentlichen
         id: build
-        if: steps.check.outputs.new == 'true'
+        if: steps.check.outputs.new == 'true' || steps.extractor.outputs.new == 'true'
         uses: ./.github/actions/hawash-build
         with:
           keystore: ${{ secrets.HAWASH_KEYSTORE_B64 }}
@@ -66,13 +90,17 @@ jobs:
         if: steps.check.outputs.new == 'true'
         run: git push --force-with-lease origin HEAD:hawash || echo "::warning::Branch konnte nicht hochgeladen werden (SYNC_TOKEN mit workflows-Recht fehlt). Das Release wurde trotzdem erstellt."
 
+      - name: Extractor-Update speichern
+        if: steps.extractor.outputs.new == 'true'
+        run: git push origin HEAD:hawash || echo "::warning::Extractor-Update konnte nicht hochgeladen werden. Das Release wurde trotzdem erstellt."
+
       - name: Bei Fehler ein Issue anlegen
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           {
-            echo "Das automatische Update von Hawash Car auf NewPipe **${{ steps.check.outputs.latest }}** ist fehlgeschlagen. Es wurde **nichts** veröffentlicht."
+            echo "Das automatische Update von Hawash Car auf **${{ steps.extractor.outputs.latest || steps.check.outputs.latest }}** ist fehlgeschlagen. Es wurde **nichts** veröffentlicht."
             echo
             if [ "${{ steps.rebase.outputs.failed }}" = "true" ]; then
               echo "**Ursache:** Konflikt beim Rebase. Betroffene Dateien:"
@@ -81,4 +109,4 @@ jobs:
               echo "**Ursache:** Der Build ist fehlgeschlagen. Details im Lauf: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             fi
           } > body.md
-          gh issue create -R "$GITHUB_REPOSITORY" --title "Hawash Car: Update auf ${{ steps.check.outputs.latest }} fehlgeschlagen" --body-file body.md
+          gh issue create -R "$GITHUB_REPOSITORY" --title "Hawash Car: Update auf ${{ steps.extractor.outputs.latest || steps.check.outputs.latest }} fehlgeschlagen" --body-file body.md

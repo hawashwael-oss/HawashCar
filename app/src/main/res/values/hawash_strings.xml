@@ -46,4 +46,5 @@
         <item>10</item>
         <item>20</item>
     </string-array>
+    <string name="hawash_playback_unavailable" translatable="false">Wiedergabe gerade nicht möglich</string>
 </resources>
