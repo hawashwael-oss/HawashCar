@@ -25,8 +25,8 @@
     <string name="hawash_feed_auto_title" translatable="false">Abos automatisch aktualisieren</string>
     <string name="hawash_feed_auto_summary" translatable="false">Alle 3 Stunden im WLAN (nicht bei niedrigem Akku) und beim Öffnen von „Abos“ im Auto, wenn älter als 1 Stunde</string>
     <string name="hawash_fav_download_key" translatable="false">hawash_car_fav_download</string>
-    <string name="hawash_fav_download_title" translatable="false">★-Favoriten nachts herunterladen</string>
-    <string name="hawash_fav_download_summary" translatable="false">Titel aus Playlists mit ★ am Anfang als Audio laden – nur im WLAN, am Ladekabel und im Leerlauf. Im Auto wird die Datei statt des Streams gespielt.</string>
+    <string name="hawash_fav_download_title" translatable="false">★-Favoriten automatisch herunterladen</string>
+    <string name="hawash_fav_download_summary" translatable="false">Titel aus Playlists, deren Name mit ★ (oder *) beginnt, als Audio laden – im WLAN, wenn das Handy lädt. Im Auto wird dann die Datei statt des Streams gespielt.</string>
     <string name="hawash_fav_limit_key" translatable="false">hawash_car_fav_limit</string>
     <string name="hawash_fav_limit_title" translatable="false">Speicherlimit für Favoriten-Downloads</string>
     <string name="hawash_loudness_key" translatable="false">hawash_car_loudness</string>
@@ -47,4 +47,10 @@
         <item>20</item>
     </string-array>
     <string name="hawash_playback_unavailable" translatable="false">Wiedergabe gerade nicht möglich</string>
+    <string name="hawash_fav_now_key" translatable="false">hawash_car_fav_now</string>
+    <string name="hawash_fav_now_title" translatable="false">★-Favoriten jetzt herunterladen</string>
+    <string name="hawash_fav_now_summary" translatable="false">Startet sofort, sobald WLAN da ist – Ladekabel nicht nötig</string>
+    <string name="hawash_fav_now_started" translatable="false">%1$d ★-Playlist(s) gefunden – Download startet im WLAN</string>
+    <string name="hawash_fav_now_no_folder" translatable="false">Bitte zuerst unter Einstellungen → Download einen Ordner für Audio-Downloads wählen</string>
+    <string name="hawash_fav_now_no_playlist" translatable="false">Keine Playlist mit ★ am Anfang gefunden – bitte eine Playlist umbenennen</string>
 </resources>

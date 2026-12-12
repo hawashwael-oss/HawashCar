@@ -27,6 +27,7 @@ public class VideoAudioSettingsFragment extends BasePreferenceFragment {
 
         updateSeekOptions();
         updateResolutionOptions();
+        hawashSetupFavoritesNow();
         listener = (sharedPreferences, key) -> {
 
             // on M and above, if user chooses to minimise to popup player on exit
@@ -51,6 +52,35 @@ public class VideoAudioSettingsFragment extends BasePreferenceFragment {
                 updateResolutionOptions();
             }
         };
+    }
+
+    /** Hawash Car: Knopf "★-Favoriten jetzt herunterladen". */
+    private void hawashSetupFavoritesNow() {
+        final androidx.preference.Preference now =
+                findPreference(getString(R.string.hawash_fav_now_key));
+        if (now == null) {
+            return;
+        }
+        now.setOnPreferenceClickListener(p -> {
+            final android.content.Context ctx = requireContext().getApplicationContext();
+            if (!org.schabi.newpipe.player.mediabrowser.HawashWork.hasAudioFolder(ctx)) {
+                Toast.makeText(ctx, R.string.hawash_fav_now_no_folder, Toast.LENGTH_LONG).show();
+                return true;
+            }
+            new Thread(() -> {
+                final int count = org.schabi.newpipe.player.mediabrowser.HawashWork
+                        .favoritePlaylistCount(ctx);
+                if (count > 0) {
+                    org.schabi.newpipe.player.mediabrowser.HawashWork.downloadFavoritesNow(ctx);
+                }
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
+                        Toast.makeText(ctx, count == 0
+                                ? ctx.getString(R.string.hawash_fav_now_no_playlist)
+                                : ctx.getString(R.string.hawash_fav_now_started, Math.max(count, 0)),
+                                Toast.LENGTH_LONG).show());
+            }).start();
+            return true;
+        });
     }
 
     /**

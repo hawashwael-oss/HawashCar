@@ -459,7 +459,7 @@ class MediaBrowserImpl(
         return getMergedPlaylists().firstOrError()
             .map { all ->
                 val local = all.filter { it !is PlaylistRemoteEntity }
-                val starred = local.filter { (it.orderingName ?: "").trimStart().startsWith("★") }
+                val starred = local.filter { HawashWork.isFavoriteName(it.orderingName) }
                 (starred.ifEmpty { local.take(3) }).map { createPlaylistMediaItem(it) }
             }
             .onErrorReturn { e ->
