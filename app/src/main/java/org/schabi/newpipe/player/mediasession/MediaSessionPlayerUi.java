@@ -95,6 +95,17 @@ public class MediaSessionPlayerUi extends PlayerUi
         });
     }
 
+    /**
+     * Hawash Car: kurze Meldung in Android Auto (z. B. "Wiedergabe gerade nicht möglich"),
+     * nach wenigen Sekunden wieder entfernt.
+     */
+    public void showTransientError(@NonNull final CharSequence message) {
+        sessionConnector.setCustomErrorMessage(message,
+                android.support.v4.media.session.PlaybackStateCompat.ERROR_CODE_APP_ERROR);
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                () -> sessionConnector.setCustomErrorMessage(null), 4000);
+    }
+
     @Override
     public void destroyPlayer() {
         super.destroyPlayer();

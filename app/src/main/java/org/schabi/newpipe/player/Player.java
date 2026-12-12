@@ -1560,6 +1560,30 @@ public final class Player implements PlaybackListener, Listener {
         saveStreamProgressState();
         boolean isCatchableException = false;
 
+        // Hawash Car: HTTP 403 (YouTube hat die Stream-URL gesperrt) → einmal frische
+        // Stream-Infos laden und an derselben Stelle weiterspielen
+        if (hawashIsHttp403(error)) {
+            if (hawashRefreshAfter403()) {
+                if (fragmentListener != null) {
+                    fragmentListener.onPlayerError(error, true);
+                }
+                return;
+            }
+            // Im Auto: kein Fehlerbericht, nur kurze Meldung und weiter zum nächsten Titel
+            if (org.schabi.newpipe.player.mediabrowser.HawashAuto.isActive(
+                    context, playerType == PlayerType.AUDIO)) {
+                UIs.get(MediaSessionPlayerUi.class).ifPresent(ui -> ui.showTransientError(
+                        context.getString(R.string.hawash_playback_unavailable)));
+                if (!exoPlayerIsNull() && playQueue != null) {
+                    playQueue.error();
+                }
+                if (fragmentListener != null) {
+                    fragmentListener.onPlayerError(error, true);
+                }
+                return;
+            }
+        }
+
         switch (error.errorCode) {
             case ERROR_CODE_BEHIND_LIVE_WINDOW:
                 isCatchableException = true;
@@ -1606,6 +1630,57 @@ public final class Player implements PlaybackListener, Listener {
         if (fragmentListener != null) {
             fragmentListener.onPlayerError(error, isCatchableException);
         }
+    }
+
+    // Hawash Car: Stream und Position des letzten automatischen Neuladens nach HTTP 403
+    @Nullable
+    private String hawash403Url = null;
+    private long hawash403Position = -1;
+
+    private static boolean hawashIsHttp403(@NonNull final PlaybackException error) {
+        if (error.errorCode != ERROR_CODE_IO_BAD_HTTP_STATUS) {
+            return false;
+        }
+        Throwable cause = error.getCause();
+        while (cause != null) {
+            if (cause instanceof com.google.android.exoplayer2.upstream.HttpDataSource
+                    .InvalidResponseCodeException) {
+                return ((com.google.android.exoplayer2.upstream.HttpDataSource
+                        .InvalidResponseCodeException) cause).responseCode == 403;
+            }
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
+    /**
+     * Lädt die Stream-Infos des aktuellen Titels EINMAL neu (frische URL, Cache umgangen) und
+     * spielt an derselben Position weiter. Ein weiterer 403 kurz danach (weniger als 10 s
+     * weiter) gilt als derselbe Fehler → kein zweiter Versuch.
+     *
+     * @return true, wenn neu geladen wird
+     */
+    private boolean hawashRefreshAfter403() {
+        if (playQueue == null || exoPlayerIsNull()) {
+            return false;
+        }
+        final PlayQueueItem item = playQueue.getItem();
+        if (item == null) {
+            return false;
+        }
+        final long position = Math.max(0, simpleExoPlayer.getCurrentPosition());
+        if (item.getUrl().equals(hawash403Url) && position < hawash403Position + 10_000) {
+            return false;
+        }
+        hawash403Url = item.getUrl();
+        hawash403Position = position;
+        Log.w(TAG, "HTTP 403 → Stream-Infos neu laden bei " + position + " ms");
+        org.schabi.newpipe.util.InfoCache.getInstance().removeInfo(
+                item.getServiceId(), item.getUrl(), org.schabi.newpipe.util.InfoCache.Type.STREAM);
+        setRecovery();
+        reloadPlayQueueManager();
+        onBuffering();
+        return true;
     }
 
     private void createErrorNotification(@NonNull final PlaybackException error) {
