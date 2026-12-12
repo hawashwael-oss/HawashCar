@@ -90,6 +90,8 @@ class MediaBrowserImpl(
             // this is a caller we can't trust (see PackageValidator's rules taken from uamp)
             return null
         }
+        // Hawash Car: merken, ob Android Auto verbunden ist
+        HawashAuto.onClientConnected(clientPackageName)
 
         if (rootHints?.getBoolean(EXTRA_RECENT, false) == true) {
             // Hawash Car: Wiedergabe-Fortsetzung durch das System (Media Resumption)

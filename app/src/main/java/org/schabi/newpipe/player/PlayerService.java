@@ -278,6 +278,7 @@ public final class PlayerService extends MediaBrowserServiceCompat {
             Log.d(TAG, "destroy() called");
         }
         super.onDestroy();
+        org.schabi.newpipe.player.mediabrowser.HawashAuto.onServiceDestroyed();
 
         cleanup();
 
