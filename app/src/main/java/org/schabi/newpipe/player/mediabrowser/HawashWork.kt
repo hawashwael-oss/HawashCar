@@ -44,6 +44,8 @@ object HawashWork {
     private const val FEED_WORK = "hawash_car_feed"
     private const val FAV_WORK = "hawash_car_favorites"
     private const val FAV_CONTINUE = "hawash_car_favorites_more"
+    private const val FAV_NOW = "hawash_car_favorites_now"
+    internal const val KEY_MANUAL = "manual"
 
     @Volatile
     private var lastFeedTrigger = 0L
@@ -97,9 +99,10 @@ object HawashWork {
             }
             if (favoritesEnabled(context)) {
                 val request = PeriodicWorkRequestBuilder<HawashFavoritesWorker>(12, TimeUnit.HOURS)
-                    .setConstraints(favoritesConstraints())
+                    .setConstraints(favoritesConstraints(manual = false))
                     .build()
-                wm.enqueueUniquePeriodicWork(FAV_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
+                // UPDATE: geänderte Bedingungen gelten auch für schon geplante Jobs
+                wm.enqueueUniquePeriodicWork(FAV_WORK, ExistingPeriodicWorkPolicy.UPDATE, request)
             } else {
                 wm.cancelUniqueWork(FAV_WORK)
                 wm.cancelUniqueWork(FAV_CONTINUE)
@@ -109,23 +112,57 @@ object HawashWork {
         }
     }
 
-    private fun favoritesConstraints() = Constraints.Builder()
+    /**
+     * Automatisch: WLAN + Ladekabel (kein Leerlauf mehr nötig – der kam fast nie zustande).
+     * Manuell ("Jetzt herunterladen"): nur WLAN.
+     */
+    private fun favoritesConstraints(manual: Boolean) = Constraints.Builder()
         .setRequiredNetworkType(NetworkType.UNMETERED)
-        .setRequiresCharging(true)
         .setRequiresStorageNotLow(true)
-        .apply {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                setRequiresDeviceIdle(true)
-            }
-        }
+        .apply { if (!manual) setRequiresCharging(true) }
         .build()
 
-    internal fun continueFavorites(context: Context) {
+    /** Knopf "★-Favoriten jetzt herunterladen": startet sofort, sobald WLAN da ist. */
+    @JvmStatic
+    fun downloadFavoritesNow(context: Context) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            FAV_NOW,
+            ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<HawashFavoritesWorker>()
+                .setConstraints(favoritesConstraints(manual = true))
+                .setInputData(androidx.work.workDataOf(KEY_MANUAL to true))
+                .build()
+        )
+    }
+
+    /** Ist für Audio-Downloads ein Ordner eingestellt? Ohne ihn kann nichts geladen werden. */
+    @JvmStatic
+    fun hasAudioFolder(context: Context): Boolean = !prefs(context)
+        .getString(context.getString(R.string.download_path_audio_key), null).isNullOrEmpty()
+
+    /** Beginnt der Name mit ★ (auch ☆, ⭐ oder * zählen)? */
+    @JvmStatic
+    fun isFavoriteName(name: String?): Boolean {
+        val n = (name ?: "").trimStart()
+        return n.startsWith("★") || n.startsWith("☆") || n.startsWith("⭐") || n.startsWith("*")
+    }
+
+    /** Anzahl der Favoriten-Playlists (für die Rückmeldung beim Knopf). */
+    @JvmStatic
+    fun favoritePlaylistCount(context: Context): Int = try {
+        LocalPlaylistManager(NewPipeDatabase.getInstance(context)).getPlaylists().blockingFirst()
+            .count { isFavoriteName(it.orderingName) }
+    } catch (_: Throwable) {
+        -1
+    }
+
+    internal fun continueFavorites(context: Context, manual: Boolean) {
         WorkManager.getInstance(context).enqueueUniqueWork(
             FAV_CONTINUE,
             ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<HawashFavoritesWorker>()
-                .setConstraints(favoritesConstraints())
+                .setConstraints(favoritesConstraints(manual))
+                .setInputData(androidx.work.workDataOf(KEY_MANUAL to manual))
                 .setInitialDelay(15, TimeUnit.MINUTES)
                 .build()
         )
@@ -173,7 +210,7 @@ class HawashFeedWorker(context: Context, params: WorkerParameters) : RxWorker(co
 }
 
 /**
- * Lädt nachts (WLAN + Ladekabel + Leerlauf) alle Titel aus ★-Playlists als Audio herunter.
+ * Lädt (WLAN + Ladekabel, oder per Knopf nur WLAN) alle Titel aus ★-Playlists als Audio herunter.
  * Pro Lauf höchstens ~8 Minuten Arbeit; gibt es mehr zu tun, wird ein weiterer Lauf geplant.
  */
 class HawashFavoritesWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
@@ -183,7 +220,9 @@ class HawashFavoritesWorker(context: Context, params: WorkerParameters) : Worker
     data class Wanted(val serviceId: Int, val url: String, val title: String)
 
     override fun doWork(): Result {
-        if (!HawashWork.favoritesEnabled(ctx)) return Result.success()
+        // manuell gestartet → auch wenn der nächtliche Download ausgeschaltet ist
+        val manual = inputData.getBoolean(HawashWork.KEY_MANUAL, false)
+        if (!manual && !HawashWork.favoritesEnabled(ctx)) return Result.success()
         try {
             val dir = downloadDir() ?: return Result.success()
             val wanted = favorites()
@@ -197,7 +236,7 @@ class HawashFavoritesWorker(context: Context, params: WorkerParameters) : Worker
             for (w in wanted) {
                 if (isStopped) return Result.success()
                 if (System.currentTimeMillis() > deadline) {
-                    HawashWork.continueFavorites(ctx)
+                    HawashWork.continueFavorites(ctx, inputData.getBoolean(HawashWork.KEY_MANUAL, false))
                     return Result.success()
                 }
                 if (HawashOffline.uriFor(ctx, w.url) != null) continue // schon offline
@@ -237,7 +276,7 @@ class HawashFavoritesWorker(context: Context, params: WorkerParameters) : Worker
         val manager = LocalPlaylistManager(NewPipeDatabase.getInstance(ctx))
         val result = LinkedHashMap<String, Wanted>()
         manager.getPlaylists().blockingFirst()
-            .filter { (it.orderingName ?: "").trimStart().startsWith("★") }
+            .filter { HawashWork.isFavoriteName(it.orderingName) }
             .forEach { playlist ->
                 manager.getPlaylistStreams(playlist.uid).blockingFirst().forEach { entry ->
                     val s = entry.streamEntity
