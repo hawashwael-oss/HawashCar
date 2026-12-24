@@ -499,7 +499,11 @@ public final class BookmarkFragment extends BaseLocalListFragment<List<PlaylistL
         final boolean isThumbnailPermanent = localPlaylistManager
                 .getIsPlaylistThumbnailPermanent(selectedItem.getUid());
 
+        // Hawash Car: diese eine Playlist offline laden
+        final String offline = getString(R.string.hawash_offline_load);
+
         final ArrayList<String> items = new ArrayList<>();
+        items.add(offline);
         items.add(rename);
         items.add(delete);
         if (isThumbnailPermanent) {
@@ -507,7 +511,9 @@ public final class BookmarkFragment extends BaseLocalListFragment<List<PlaylistL
         }
 
         final DialogInterface.OnClickListener action = (d, index) -> {
-            if (items.get(index).equals(rename)) {
+            if (items.get(index).equals(offline)) {
+                hawashLoadOffline(selectedItem);
+            } else if (items.get(index).equals(rename)) {
                 showRenameDialog(selectedItem);
             } else if (items.get(index).equals(delete)) {
                 showDeleteDialog(selectedItem.getOrderingName(), selectedItem);
@@ -524,6 +530,22 @@ public final class BookmarkFragment extends BaseLocalListFragment<List<PlaylistL
         new AlertDialog.Builder(activity)
                 .setItems(items.toArray(new String[0]), action)
                 .show();
+    }
+
+    /** Hawash Car: Playlist als Audio herunterladen (im WLAN), Fortschritt als Mitteilung. */
+    private void hawashLoadOffline(final PlaylistMetadataEntry selectedItem) {
+        final android.content.Context ctx = requireContext().getApplicationContext();
+        if (!org.schabi.newpipe.player.mediabrowser.HawashWork.hasAudioFolder(ctx)) {
+            android.widget.Toast.makeText(ctx, R.string.hawash_fav_now_no_folder,
+                    android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String name = selectedItem.getOrderingName() == null
+                ? "" : selectedItem.getOrderingName();
+        org.schabi.newpipe.player.mediabrowser.HawashWork.downloadPlaylistNow(
+                ctx, selectedItem.getUid(), name);
+        android.widget.Toast.makeText(ctx, getString(R.string.hawash_offline_load_started, name),
+                android.widget.Toast.LENGTH_LONG).show();
     }
 
     private void showRenameDialog(final PlaylistMetadataEntry selectedItem) {
