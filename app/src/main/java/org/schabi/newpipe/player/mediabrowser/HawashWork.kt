@@ -46,6 +46,8 @@ object HawashWork {
     private const val FAV_CONTINUE = "hawash_car_favorites_more"
     private const val FAV_NOW = "hawash_car_favorites_now"
     internal const val KEY_MANUAL = "manual"
+    internal const val KEY_PLAYLIST = "playlist"
+    internal const val KEY_PLAYLIST_NAME = "playlist_name"
     private const val BIDI_MARKS = "\u200E\u200F\u061C\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069\uFEFF"
 
     @Volatile
@@ -136,6 +138,28 @@ object HawashWork {
         )
     }
 
+    /**
+     * Lange drücken auf eine eigene Playlist → "Offline laden": nur diese eine Playlist laden
+     * (auch ohne ★), sobald WLAN da ist.
+     */
+    @JvmStatic
+    fun downloadPlaylistNow(context: Context, playlistId: Long, name: String?) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "hawash_car_playlist_$playlistId",
+            ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<HawashFavoritesWorker>()
+                .setConstraints(favoritesConstraints(manual = true))
+                .setInputData(
+                    androidx.work.workDataOf(
+                        KEY_MANUAL to true,
+                        KEY_PLAYLIST to playlistId,
+                        KEY_PLAYLIST_NAME to (name ?: "")
+                    )
+                )
+                .build()
+        )
+    }
+
     /** Ist für Audio-Downloads ein Ordner eingestellt? Ohne ihn kann nichts geladen werden. */
     @JvmStatic
     fun hasAudioFolder(context: Context): Boolean = !prefs(context)
@@ -158,13 +182,19 @@ object HawashWork {
         -1
     }
 
-    internal fun continueFavorites(context: Context, manual: Boolean) {
+    internal fun continueFavorites(context: Context, manual: Boolean, playlistId: Long, playlistName: String) {
         WorkManager.getInstance(context).enqueueUniqueWork(
-            FAV_CONTINUE,
+            if (playlistId >= 0) "${FAV_CONTINUE}_$playlistId" else FAV_CONTINUE,
             ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<HawashFavoritesWorker>()
                 .setConstraints(favoritesConstraints(manual))
-                .setInputData(androidx.work.workDataOf(KEY_MANUAL to manual))
+                .setInputData(
+                    androidx.work.workDataOf(
+                        KEY_MANUAL to manual,
+                        KEY_PLAYLIST to playlistId,
+                        KEY_PLAYLIST_NAME to playlistName
+                    )
+                )
                 .setInitialDelay(15, TimeUnit.MINUTES)
                 .build()
         )
@@ -228,8 +258,15 @@ class HawashFavoritesWorker(context: Context, params: WorkerParameters) : Worker
         // Nachtlauf, Fortsetzung und Knopf dürfen nicht gleichzeitig laden – sonst werden Titel
         // doppelt geladen und die Liste der Auto-Downloads überschreibt sich gegenseitig.
         if (!running.tryLock()) {
-            Log.i(TAG, "Favoriten-Download läuft schon – dieser Lauf entfällt")
-            return Result.success()
+            // Eine einzelne Playlist ("Offline laden") wartet und kommt danach dran,
+            // ein doppelter ★-Lauf entfällt einfach (der laufende erledigt dasselbe).
+            return if (inputData.getLong(HawashWork.KEY_PLAYLIST, -1L) >= 0) {
+                Log.i(TAG, "Anderer Download läuft – Playlist kommt gleich dran")
+                Result.retry()
+            } else {
+                Log.i(TAG, "Favoriten-Download läuft schon – dieser Lauf entfällt")
+                Result.success()
+            }
         }
         try {
             return runLocked(manual)
@@ -239,39 +276,76 @@ class HawashFavoritesWorker(context: Context, params: WorkerParameters) : Worker
     }
 
     private fun runLocked(manual: Boolean): Result {
+        val playlistId = inputData.getLong(HawashWork.KEY_PLAYLIST, -1L)
+        val playlistName = inputData.getString(HawashWork.KEY_PLAYLIST_NAME).orEmpty()
+        val note = HawashDownloadNotice(ctx, playlistId, playlistName)
         try {
-            val dir = downloadDir() ?: return Result.success()
-            val wanted = favorites()
-            val wantedKeys = wanted.map { HawashOffline.key(it.url) }.toSet()
+            val dir = downloadDir()
+            if (dir == null) {
+                if (manual) note.noFolder()
+                return Result.success()
+            }
+            val manager = LocalPlaylistManager(NewPipeDatabase.getInstance(ctx))
+            val playlists = manager.getPlaylists().blockingFirst()
+            val favLists = playlists.filter { HawashWork.isFavoriteName(it.orderingName) }
+            // ★-Titel sind immer geschützt: nur Auto-Downloads, die in keiner ★-Playlist mehr sind,
+            // dürfen für neuen Platz gelöscht werden
+            val wantedKeys = streams(manager, favLists.map { it.uid })
+                .map { HawashOffline.key(it.url) }.toSet()
+            val single = playlists.firstOrNull { it.uid == playlistId }
+            if (playlistId >= 0 && single == null) return Result.success() // Playlist gelöscht
+            val wanted = if (single != null) streams(manager, listOf(single.uid)) else streams(manager, favLists.map { it.uid })
+            // Titel einer Playlist OHNE ★ gelten als eigene Downloads: kein Speicherlimit,
+            // werden nie automatisch gelöscht
+            val managed = single == null || HawashWork.isFavoriteName(single.orderingName)
+
             val autos = HawashOffline.autoDownloads(ctx)
             // Einträge entfernen, deren Datei inzwischen weg ist
             autos.removeAll { !HawashOffline.exists(ctx, it.uri) }
             HawashOffline.saveAutoDownloads(ctx, autos)
 
+            val todo = wanted.filter { HawashOffline.uriFor(ctx, it.url) == null } // schon offline → weg
+            if (todo.isEmpty()) {
+                if (manual) note.allOffline(wanted.size)
+                return Result.success()
+            }
+
             val limit = HawashWork.favoritesLimitBytes(ctx)
-            for (w in wanted) {
-                if (isStopped) return Result.success()
-                if (System.currentTimeMillis() > deadline) {
-                    HawashWork.continueFavorites(ctx, manual)
+            var done = 0
+            var failed = 0
+            for ((i, w) in todo.withIndex()) {
+                if (isStopped) {
+                    note.cancel()
                     return Result.success()
                 }
-                if (HawashOffline.uriFor(ctx, w.url) != null) continue // schon offline
+                if (System.currentTimeMillis() > deadline) {
+                    HawashWork.continueFavorites(ctx, manual, playlistId, playlistName)
+                    note.paused(done, todo.size)
+                    return Result.success()
+                }
+                note.progress(i, todo.size, w.title)
                 try {
-                    downloadOne(dir, w, autos, wantedKeys, limit)
+                    downloadOne(dir, w, autos, wantedKeys, limit, managed)
+                    done++
                 } catch (e: OutOfSpaceException) {
                     Log.i(TAG, "Speicherlimit erreicht – keine weiteren Downloads")
-                    break
+                    note.full(done, todo.size - done, e.limitReached)
+                    return Result.success()
                 } catch (e: Throwable) {
+                    failed++
                     Log.w(TAG, "Download fehlgeschlagen: ${w.title}: $e")
                 }
             }
+            note.finished(done, failed)
         } catch (e: Throwable) {
             Log.w(TAG, "Favoriten-Job fehlgeschlagen", e)
+            note.cancel()
         }
         return Result.success()
     }
 
-    private class OutOfSpaceException : Exception()
+    /** [limitReached]: eigenes Speicherlimit voll (true) oder Handy-Speicher voll (false). */
+    private class OutOfSpaceException(val limitReached: Boolean) : Exception()
 
     private fun downloadDir(): StoredDirectoryHelper? {
         val path = PreferenceManager.getDefaultSharedPreferences(ctx)
@@ -288,17 +362,15 @@ class HawashFavoritesWorker(context: Context, params: WorkerParameters) : Worker
         }
     }
 
-    private fun favorites(): List<Wanted> {
-        val manager = LocalPlaylistManager(NewPipeDatabase.getInstance(ctx))
+    /** Alle Titel der Playlists [ids], ohne Doppelte, in Playlist-Reihenfolge. */
+    private fun streams(manager: LocalPlaylistManager, ids: List<Long>): List<Wanted> {
         val result = LinkedHashMap<String, Wanted>()
-        manager.getPlaylists().blockingFirst()
-            .filter { HawashWork.isFavoriteName(it.orderingName) }
-            .forEach { playlist ->
-                manager.getPlaylistStreams(playlist.uid).blockingFirst().forEach { entry ->
-                    val s = entry.streamEntity
-                    result.putIfAbsent(HawashOffline.key(s.url), Wanted(s.serviceId, s.url, s.title))
-                }
+        ids.forEach { id ->
+            manager.getPlaylistStreams(id).blockingFirst().forEach { entry ->
+                val s = entry.streamEntity
+                result.putIfAbsent(HawashOffline.key(s.url), Wanted(s.serviceId, s.url, s.title))
             }
+        }
         return result.values.toList()
     }
 
@@ -316,7 +388,8 @@ class HawashFavoritesWorker(context: Context, params: WorkerParameters) : Worker
         w: Wanted,
         autos: MutableList<HawashOffline.AutoDownload>,
         wantedKeys: Set<String>,
-        limit: Long
+        limit: Long,
+        managed: Boolean
     ) {
         val info = ExtractorHelper.getStreamInfo(w.serviceId, w.url, false).blockingGet()
         val audio = pickAudio(info.audioStreams) ?: return
@@ -327,15 +400,17 @@ class HawashFavoritesWorker(context: Context, params: WorkerParameters) : Worker
 
         // Platz schaffen: nur automatisch geladene, die in keiner ★-Playlist mehr sind, ältere zuerst
         var used = autos.sumOf { it.size }
-        while (used + estimate > limit) {
+        while (managed && used + estimate > limit) {
             val victim = autos.filter { it.key !in wantedKeys }.minByOrNull { it.time }
-                ?: throw OutOfSpaceException()
+                ?: throw OutOfSpaceException(limitReached = true)
             deleteAuto(victim)
             autos.remove(victim)
             HawashOffline.saveAutoDownloads(ctx, autos)
             used = autos.sumOf { it.size }
         }
-        if (dir.freeStorageSpace in 0 until estimate + 300L * 1024L * 1024L) throw OutOfSpaceException()
+        if (dir.freeStorageSpace in 0 until estimate + 300L * 1024L * 1024L) {
+            throw OutOfSpaceException(limitReached = false)
+        }
 
         val ext = if (audio.format == MediaFormat.M4A) "m4a" else "webm"
         val mime = if (audio.format == MediaFormat.M4A) "audio/mp4" else "audio/webm"
@@ -356,8 +431,10 @@ class HawashFavoritesWorker(context: Context, params: WorkerParameters) : Worker
             timestamp = now
         }
         FinishedMissionStore(ctx).addFinishedMission(mission)
-        autos.add(HawashOffline.AutoDownload(HawashOffline.key(w.url), file.uri.toString(), w.url, size, now))
-        HawashOffline.saveAutoDownloads(ctx, autos)
+        if (managed) {
+            autos.add(HawashOffline.AutoDownload(HawashOffline.key(w.url), file.uri.toString(), w.url, size, now))
+            HawashOffline.saveAutoDownloads(ctx, autos)
+        }
         HawashOffline.invalidate()
     }
 

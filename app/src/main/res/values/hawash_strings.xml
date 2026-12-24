@@ -49,8 +49,19 @@
     <string name="hawash_playback_unavailable" translatable="false">Wiedergabe gerade nicht möglich</string>
     <string name="hawash_fav_now_key" translatable="false">hawash_car_fav_now</string>
     <string name="hawash_fav_now_title" translatable="false">★-Favoriten jetzt herunterladen</string>
-    <string name="hawash_fav_now_summary" translatable="false">Startet sofort, sobald WLAN da ist – Ladekabel nicht nötig</string>
+    <string name="hawash_fav_now_summary" translatable="false">Startet sofort, sobald WLAN da ist – Ladekabel nicht nötig. Einzelne Playlist: lange drauf drücken → Offline laden</string>
     <string name="hawash_fav_now_started" translatable="false">%1$d ★-Playlist(s) gefunden – Download startet im WLAN</string>
     <string name="hawash_fav_now_no_folder" translatable="false">Bitte zuerst unter Einstellungen → Download einen Ordner für Audio-Downloads wählen</string>
     <string name="hawash_fav_now_no_playlist" translatable="false">Keine Playlist mit ★ am Anfang gefunden – bitte eine Playlist umbenennen</string>
+    <string name="hawash_dl_title_favorites" translatable="false">★-Favoriten offline laden</string>
+    <string name="hawash_dl_title_playlist" translatable="false">„%1$s“ offline laden</string>
+    <string name="hawash_dl_progress" translatable="false">%1$d von %2$d: %3$s</string>
+    <string name="hawash_dl_done" translatable="false">Fertig – %1$d Titel jetzt offline</string>
+    <string name="hawash_dl_done_failed" translatable="false">%1$d Titel offline, %2$d fehlgeschlagen (wird beim nächsten Mal nochmal versucht)</string>
+    <string name="hawash_dl_all_offline" translatable="false">Alle %1$d Titel sind schon offline ✓</string>
+    <string name="hawash_dl_paused" translatable="false">%1$d von %2$d geladen – geht in 15 Minuten weiter</string>
+    <string name="hawash_dl_limit_full" translatable="false">Speicherlimit erreicht: %1$d geladen, %2$d fehlen noch. Limit unter Einstellungen → Video und Audio erhöhen.</string>
+    <string name="hawash_dl_storage_full" translatable="false">Handy-Speicher fast voll: %1$d geladen, %2$d fehlen noch. Bitte Platz schaffen.</string>
+    <string name="hawash_offline_load" translatable="false">Offline laden</string>
+    <string name="hawash_offline_load_started" translatable="false">„%1$s“ wird geladen, sobald WLAN da ist</string>
 </resources>
