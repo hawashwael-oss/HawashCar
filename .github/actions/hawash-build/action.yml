@@ -7,6 +7,7 @@ inputs:
   key-password: { required: true, description: "Schlüssel-Passwort" }
   token: { required: true, description: "GitHub-Token" }
   publish: { required: false, default: "true", description: "Release veröffentlichen" }
+  push: { required: false, default: "none", description: "Vor dem Veröffentlichen hawash hochladen: none, push oder force" }
 outputs:
   tag: { description: "Release-Tag", value: "${{ steps.ver.outputs.tag }}" }
 runs:
@@ -63,9 +64,18 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
       run: |
         TAG="${{ steps.ver.outputs.tag }}"
+        # Das Release-Tag muss auf einen Commit zeigen, den GitHub schon kennt. Neue Commits
+        # (Extractor-Update, Rebase) deshalb ERST hochladen, dann veröffentlichen.
+        TARGET="$(git rev-parse HEAD)"
+        case "${{ inputs.push }}" in
+          push)  git push origin HEAD:hawash \
+                   || { echo "::error::hawash konnte nicht hochgeladen werden – nichts veröffentlicht"; exit 1; } ;;
+          force) git push --force-with-lease origin HEAD:hawash \
+                   || { echo "::error::hawash konnte nicht hochgeladen werden (SYNC_TOKEN mit workflows-Recht fehlt?) – nichts veröffentlicht"; exit 1; } ;;
+        esac
         gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
         gh release create "$TAG" "$RUNNER_TEMP"/HawashCar-*.apk -R "$GITHUB_REPOSITORY" \
-          --target "$(git rev-parse HEAD)" --latest \
+          --target "$TARGET" --latest \
           --title "Hawash Car ${{ steps.ver.outputs.name }}-${{ steps.ver.outputs.h }}" \
           --notes "Hawash Car auf Basis von NewPipe ${{ steps.ver.outputs.name }}. Signiert mit dem Hawash-Car-Schlüssel – lässt sich über die vorige Version installieren."
 

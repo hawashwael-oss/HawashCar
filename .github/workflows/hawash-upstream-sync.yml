@@ -54,7 +54,8 @@ jobs:
             sed -i -E "s/^(teamnewpipe-newpipe-extractor *= *\")[^\"]*\"/\1$LAT\"/" gradle/libs.versions.toml
             git config user.name "Hawash Car Bot"
             git config user.email "hawash-car-bot@users.noreply.github.com"
-            git commit -am "Hawash Car: NewPipeExtractor $CUR → $LAT"
+            # [skip ci]: das Hochladen soll den Build-Workflow nicht ein zweites Mal starten
+            git commit -am "Hawash Car: NewPipeExtractor $CUR → $LAT [skip ci]"
             echo "latest=$LAT" >> "$GITHUB_OUTPUT"
             echo "new=true" >> "$GITHUB_OUTPUT"
           else
@@ -85,14 +86,8 @@ jobs:
           key-alias: hawashcar
           key-password: ${{ secrets.HAWASH_STORE_PASSWORD }}
           token: ${{ github.token }}
-
-      - name: Rebasten Branch speichern
-        if: steps.check.outputs.new == 'true'
-        run: git push --force-with-lease origin HEAD:hawash || echo "::warning::Branch konnte nicht hochgeladen werden (SYNC_TOKEN mit workflows-Recht fehlt). Das Release wurde trotzdem erstellt."
-
-      - name: Extractor-Update speichern
-        if: steps.extractor.outputs.new == 'true'
-        run: git push origin HEAD:hawash || echo "::warning::Extractor-Update konnte nicht hochgeladen werden. Das Release wurde trotzdem erstellt."
+          # Erst hochladen, dann veröffentlichen (sonst lehnt GitHub das Release mit HTTP 422 ab)
+          push: ${{ steps.check.outputs.new == 'true' && 'force' || 'push' }}
 
       - name: Bei Fehler ein Issue anlegen
         if: failure()
