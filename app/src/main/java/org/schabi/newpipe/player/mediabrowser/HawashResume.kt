@@ -28,6 +28,12 @@ object HawashResume {
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    // Merkt sich, welche Warteschlange zuletzt komplett gespeichert wurde. Ist sie unverändert,
+    // wird nur noch die Position geschrieben (NewPipe speichert den Fortschritt ab 0.29.4 jede
+    // Sekunde – die ganze Liste jedes Mal neu zu schreiben wäre unnötige Last).
+    @Volatile
+    private var lastSignature = 0
+
     @JvmStatic
     fun save(context: Context, queue: PlayQueue?, positionMs: Long) {
         try {
@@ -37,6 +43,16 @@ object HawashResume {
             if (streams.isEmpty() || index < 0 || index >= streams.size) return
             val from = maxOf(0, index - BEFORE)
             val to = minOf(streams.size, index + AFTER + 1)
+            val signature = arrayOf(
+                System.identityHashCode(queue), streams.size, index, streams[from].url, streams[to - 1].url
+            ).contentHashCode()
+            if (signature == lastSignature && hasSaved(context)) {
+                prefs(context).edit()
+                    .putLong(KEY_POSITION, maxOf(0L, positionMs))
+                    .putLong(KEY_TIME, System.currentTimeMillis())
+                    .apply()
+                return
+            }
             val arr = JSONArray()
             for (i in from until to) {
                 val item = streams[i]
@@ -57,6 +73,7 @@ object HawashResume {
                 .putLong(KEY_POSITION, maxOf(0L, positionMs))
                 .putLong(KEY_TIME, System.currentTimeMillis())
                 .apply()
+            lastSignature = signature
         } catch (e: Throwable) {
             Log.w(TAG, "Warteschlange konnte nicht gespeichert werden", e)
         }

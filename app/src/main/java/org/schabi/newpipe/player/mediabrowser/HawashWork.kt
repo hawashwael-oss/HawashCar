@@ -223,6 +223,20 @@ class HawashFavoritesWorker(context: Context, params: WorkerParameters) : Worker
         // manuell gestartet → auch wenn der nächtliche Download ausgeschaltet ist
         val manual = inputData.getBoolean(HawashWork.KEY_MANUAL, false)
         if (!manual && !HawashWork.favoritesEnabled(ctx)) return Result.success()
+        // Nachtlauf, Fortsetzung und Knopf dürfen nicht gleichzeitig laden – sonst werden Titel
+        // doppelt geladen und die Liste der Auto-Downloads überschreibt sich gegenseitig.
+        if (!running.tryLock()) {
+            Log.i(TAG, "Favoriten-Download läuft schon – dieser Lauf entfällt")
+            return Result.success()
+        }
+        try {
+            return runLocked(manual)
+        } finally {
+            running.unlock()
+        }
+    }
+
+    private fun runLocked(manual: Boolean): Result {
         try {
             val dir = downloadDir() ?: return Result.success()
             val wanted = favorites()
@@ -236,7 +250,7 @@ class HawashFavoritesWorker(context: Context, params: WorkerParameters) : Worker
             for (w in wanted) {
                 if (isStopped) return Result.success()
                 if (System.currentTimeMillis() > deadline) {
-                    HawashWork.continueFavorites(ctx, inputData.getBoolean(HawashWork.KEY_MANUAL, false))
+                    HawashWork.continueFavorites(ctx, manual)
                     return Result.success()
                 }
                 if (HawashOffline.uriFor(ctx, w.url) != null) continue // schon offline
@@ -407,5 +421,8 @@ class HawashFavoritesWorker(context: Context, params: WorkerParameters) : Worker
 
     companion object {
         private const val TAG = "HawashFavorites"
+
+        /** Prozessweite Sperre: immer nur ein Favoriten-Download gleichzeitig. */
+        private val running = java.util.concurrent.locks.ReentrantLock()
     }
 }
