@@ -46,6 +46,7 @@ object HawashWork {
     private const val FAV_CONTINUE = "hawash_car_favorites_more"
     private const val FAV_NOW = "hawash_car_favorites_now"
     internal const val KEY_MANUAL = "manual"
+    private const val BIDI_MARKS = "\u200E\u200F\u061C\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069\uFEFF"
 
     @Volatile
     private var lastFeedTrigger = 0L
@@ -143,7 +144,8 @@ object HawashWork {
     /** Beginnt der Name mit ★ (auch ☆, ⭐ oder * zählen)? */
     @JvmStatic
     fun isFavoriteName(name: String?): Boolean {
-        val n = (name ?: "").trimStart()
+        // Unsichtbare Richtungszeichen (kommen bei arabischen Namen oft automatisch davor) ignorieren
+        val n = (name ?: "").trimStart { it.isWhitespace() || it in BIDI_MARKS }
         return n.startsWith("★") || n.startsWith("☆") || n.startsWith("⭐") || n.startsWith("*")
     }
 
