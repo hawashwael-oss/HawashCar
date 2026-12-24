@@ -43,9 +43,9 @@ object HawashResume {
             if (streams.isEmpty() || index < 0 || index >= streams.size) return
             val from = maxOf(0, index - BEFORE)
             val to = minOf(streams.size, index + AFTER + 1)
-            val signature = arrayOf(
+            val signature = listOf<Any?>(
                 System.identityHashCode(queue), streams.size, index, streams[from].url, streams[to - 1].url
-            ).contentHashCode()
+            ).hashCode()
             if (signature == lastSignature && hasSaved(context)) {
                 prefs(context).edit()
                     .putLong(KEY_POSITION, maxOf(0L, positionMs))
