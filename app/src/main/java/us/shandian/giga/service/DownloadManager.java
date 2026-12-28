@@ -479,7 +479,39 @@ public class DownloadManager {
 
     public MissionIterator getIterator() {
         mSelfMissionsControl = true;
+        hawashMergeExternalFinished();
         return new MissionIterator();
+    }
+
+    /**
+     * Hawash Car: Die ★-/Playlist-Downloads laufen im Hintergrund (WorkManager) und tragen sich
+     * direkt in die Datenbank ein. Läuft dieser Dienst schon, kennt seine Liste sie noch nicht –
+     * deshalb vor dem Anzeigen neue Einträge aus der Datenbank übernehmen.
+     */
+    private void hawashMergeExternalFinished() {
+        try {
+            final ArrayList<FinishedMission> stored = mFinishedMissionStore.loadFinishedMissions();
+            synchronized (this) {
+                final java.util.HashSet<String> known = new java.util.HashSet<>();
+                for (final FinishedMission m : mMissionsFinished) {
+                    if (!m.storage.isInvalid()) known.add(m.storage.getUri().toString());
+                }
+                final ArrayList<FinishedMission> added = new ArrayList<>();
+                for (final FinishedMission m : stored) {
+                    if (m.storage.isInvalid()) continue;
+                    if (known.contains(m.storage.getUri().toString())) continue;
+                    if (!m.storage.existsAsFile()) continue;
+                    added.add(m);
+                }
+                if (!added.isEmpty()) {
+                    // neueste zuerst, wie in der normalen Liste
+                    added.sort((a, b) -> Long.compare(b.timestamp, a.timestamp));
+                    mMissionsFinished.addAll(0, added);
+                }
+            }
+        } catch (final Exception e) {
+            Log.w(TAG, "Hawash Car: Hintergrund-Downloads konnten nicht übernommen werden", e);
+        }
     }
 
     /**
