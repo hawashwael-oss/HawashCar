@@ -68,7 +68,11 @@ jobs:
         run: |
           git config user.name "Hawash Car Bot"
           git config user.email "hawash-car-bot@users.noreply.github.com"
-          if ! git rebase --onto "${{ steps.check.outputs.latest }}" "${{ steps.check.outputs.current }}" 2> rebase.log; then
+          # Alte Extractor-Updates des Bots weglassen: die neue NewPipe-Version bringt ihren eigenen
+          # Extractor mit, sonst gibt es jedes Mal einen Konflikt in gradle/libs.versions.toml.
+          # (Ein neuerer Extractor wird am nächsten Tag automatisch wieder übernommen.)
+          export GIT_SEQUENCE_EDITOR="sed -i -E '/NewPipeExtractor v[0-9.]+ → v/ s/^pick/drop/'"
+          if ! git rebase -i --onto "${{ steps.check.outputs.latest }}" "${{ steps.check.outputs.current }}" 2> rebase.log; then
             git diff --name-only --diff-filter=U > conflicts.txt || true
             git rebase --abort || true
             echo "failed=true" >> "$GITHUB_OUTPUT"
